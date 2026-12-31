@@ -83,9 +83,12 @@ func main() {
 	// identity before its handler runs.
 	protectedAPI := r.Group("/api")
 	protectedAPI.Use(middleware.RequireAuth(authVerifier))
+	// Both stores reuse the connection pool. Each query receives the signed-in UUID.
 	history := database.History{DB: db}
+	learning := database.Learning{DB: db}
 	routes.RegisterAuthRoutes(protectedAPI)
 	routes.RegisterHistoryRoutes(protectedAPI, history)
+	routes.RegisterLearningRoutes(protectedAPI, learning)
 	// All three sources use the same authenticated route to Python.
 	routes.RegisterProcessingRoutes(protectedAPI, services.NewAIClient(cfg.AIServiceURL), history)
 

@@ -22,9 +22,10 @@ import (
 
 // The fake uses two identities so a cached or unfiltered response is visible.
 type fakeStore struct {
-	owner uuid.UUID
-	saved []model.HistoryEntry
-	fail  bool
+	owner        uuid.UUID
+	saved        []model.HistoryEntry
+	fail         bool
+	catalogCalls int
 }
 
 func (s *fakeStore) Save(_ context.Context, id uuid.UUID, item model.HistoryEntry) error {
@@ -57,6 +58,24 @@ func (s *fakeStore) Delete(_ context.Context, id, key uuid.UUID) (bool, error) {
 	return false, nil
 }
 
+func (s *fakeStore) Catalog(context.Context) ([]model.Lesson, error) {
+	s.catalogCalls++
+	return []model.Lesson{{ID: "family", Title: "Family Members", TotalSteps: 4}}, nil
+}
+func (s *fakeStore) Progress(_ context.Context, id uuid.UUID) (map[string]int, error) {
+	steps := 0
+	if id == s.owner {
+		steps = 2
+	}
+	return map[string]int{"family": steps}, nil
+}
+func (s *fakeStore) Advance(_ context.Context, id uuid.UUID, lesson string, current int) (int, error) {
+	if id != s.owner || lesson != "family" || current != 2 {
+		return 0, errors.New("wrong fields")
+	}
+	return 3, nil
+}
+
 type fakeAI struct{ mode string }
 
 func (a fakeAI) ProcessVideo(context.Context, string, io.Reader) (*model.VideoUploadResponse, error) {
@@ -81,6 +100,7 @@ func featureRouter(s *fakeStore, mode string) *gin.Engine {
 	})
 	RegisterHistoryRoutes(g, s)
 	RegisterProcessingRoutes(g, fakeAI{mode}, s)
+	RegisterLearningRoutes(g, s)
 	return r
 }
 
@@ -160,6 +180,20 @@ func TestHistoryRequiresConsentAndOwner(t *testing.T) {
 		t.Fatal("missing persistence warning")
 	}
 	check(t, r, user, "GET", "/history", "", 503)
+}
+
+func TestLessonIsolation(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	s := &fakeStore{owner: a}
+	r := featureRouter(s, "model")
+	if !strings.Contains(check(t, r, a, "GET", "/lessons", "", 200), `"steps_done":2`) ||
+		!strings.Contains(check(t, r, b, "GET", "/lessons", "", 200), `"steps_done":0`) || s.catalogCalls != 1 {
+		t.Fatal("cache must only share the catalog")
+	}
+	for _, bad := range []string{`{}`, `{"expected_steps":-1}`, `{"expected_steps":2,"user_id":"other"}`, `{"expected_steps":2}{}`, strings.Repeat("a", 2048)} {
+		check(t, r, a, "POST", "/lessons/family/progress", bad, 400)
+	}
+	check(t, r, a, "POST", "/lessons/family/progress", `{"expected_steps":2}`, 200)
 }
 
 func TestBoundActiveRequests(t *testing.T) {
