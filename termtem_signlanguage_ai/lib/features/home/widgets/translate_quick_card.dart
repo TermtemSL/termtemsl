@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/app_card.dart';
 
@@ -35,13 +36,17 @@ class TranslateQuickCard extends StatelessWidget {
                 ),
                 SizedBox(height: 2),
                 Text(
-                  'Real-time sign recognition',
+                  'Upload, record or translate live',
                   style: TextStyle(fontSize: 13, color: AppColors.textSoft),
                 ),
               ],
             ),
           ),
-          const Icon(Icons.arrow_forward_ios, size: 18, color: AppColors.textSoft),
+          const Icon(
+            Icons.arrow_forward_ios,
+            size: 18,
+            color: AppColors.textSoft,
+          ),
         ],
       ),
     );

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
-import '../features/translate/translate_screen.dart';
+
+import '../shared/widgets/termtem_navigation_bar.dart';
 import '../features/chat/chat_screen.dart';
 import '../features/education/education_screen.dart';
 import '../features/home/home_screen.dart';
+import '../features/translate/translate_screen.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -13,74 +15,51 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int _selectedIndex = 0;
+  int _progressRevision = 0;
+  final _visited = <int>{0};
 
-  final List<Widget> _screens = [
-    const HomeScreen(),
-    const TranslateScreen(),
-    const ChatScreen(),
-    const EducationScreen(),
-  ];
+  void _select(int index) {
+    if (index == _selectedIndex) return;
+    setState(() {
+      _selectedIndex = index;
+      _visited.add(index);
+    });
+  }
+
+  void _onProgressSaved() {
+    // A learner can return to Home before Education's save finishes.
+    // In that case Home may already have fetched the previous total.
+    if (_selectedIndex == 0) setState(() => _progressRevision++);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final screens = [
+      HomeScreen(onSelect: _select, progressRevision: _progressRevision),
+      const TranslateScreen(),
+      const ChatScreen(),
+      EducationScreen(onProgressSaved: _onProgressSaved),
+    ];
+
     return Scaffold(
       backgroundColor: const Color(0xFFF9F9F9),
 
-      body: _screens[_selectedIndex],
-      bottomNavigationBar: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10)],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(30),
-          child: BottomNavigationBar(
-            currentIndex: _selectedIndex,
-            onTap: (index) => setState(() => _selectedIndex = index),
-            showSelectedLabels: true,
-            showUnselectedLabels: true,
-            selectedItemColor: Colors.black,
-            unselectedItemColor: Colors.grey,
-            type: BottomNavigationBarType.fixed,
-            backgroundColor: Colors.white,
-            items: [
-              BottomNavigationBarItem(
-                icon: Image.asset(
-                  'assets/icons/home.png',
-                  width: 30,
-                  height: 30,
-                ),
-                label: 'Home',
-              ),
-              BottomNavigationBarItem(
-                icon: Image.asset(
-                  'assets/icons/translate.png',
-                  width: 30,
-                  height: 30,
-                ),
-                label: 'Translate',
-              ),
-              BottomNavigationBarItem(
-                icon: Image.asset(
-                  'assets/icons/chatbot.png',
-                  width: 30,
-                  height: 30,
-                ),
-                label: 'Chat',
-              ),
-              BottomNavigationBarItem(
-                icon: Image.asset(
-                  'assets/icons/education.png',
-                  width: 30,
-                  height: 30,
-                ),
-                label: 'Education',
-              ),
-            ],
-          ),
-        ),
+      // Replacing the body used to dispose the old tab and lose its result.
+      // IndexedStack keeps each visited tab's State until this session ends.
+      // Empty slots defer work like loading Education until the first visit.
+      body: IndexedStack(
+        index: _selectedIndex,
+        children: [
+          for (var i = 0; i < screens.length; i++)
+            if (_visited.contains(i))
+              TickerMode(enabled: i == _selectedIndex, child: screens[i])
+            else
+              const SizedBox.shrink(),
+        ],
+      ),
+      bottomNavigationBar: TermtemNavigationBar(
+        selectedIndex: _selectedIndex,
+        onSelect: _select,
       ),
     );
   }

@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../shared/widgets/termtem_header.dart';
 import 'widgets/welcome_section.dart';
@@ -14,7 +15,9 @@ import 'widgets/module_card.dart';
 /// Acts as an orchestrator — it wires together all Home sub-widgets but
 /// contains no business logic or inline widget-building itself.
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.onSelect, this.progressRevision = 0});
+  final ValueChanged<int>? onSelect;
+  final int progressRevision;
 
   @override
   Widget build(BuildContext context) {
@@ -32,28 +35,38 @@ class HomeScreen extends StatelessWidget {
                     children: [
                       const WelcomeSection(),
                       const SizedBox(height: 16),
-                      const ProgressCard(),
+                      // Refresh just the totals, keeping Home's scroll position.
+                      ProgressCard(key: ValueKey(progressRevision)),
                       const SizedBox(height: 16),
-                      const TranslateQuickCard(),
+                      InkWell(
+                        onTap: () => onSelect?.call(1),
+                        child: const TranslateQuickCard(),
+                      ),
                       const SizedBox(height: 16),
 
                       Row(
                         children: [
                           Expanded(
-                            child: SmallActionCard(
-                              icon: Icons.front_hand,
-                              title: 'Practice\nSigns',
-                              backgroundColor: AppColors.secondaryLight,
-                              iconColor: AppColors.secondary,
+                            child: InkWell(
+                              onTap: () => onSelect?.call(3),
+                              child: const SmallActionCard(
+                                icon: Icons.front_hand,
+                                title: 'Practice\nSigns',
+                                backgroundColor: AppColors.secondaryLight,
+                                iconColor: AppColors.secondary,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 16),
                           Expanded(
-                            child: SmallActionCard(
-                              icon: Icons.smart_toy_outlined,
-                              title: 'Ask AI\nMentor',
-                              backgroundColor: AppColors.tertiaryLight,
-                              iconColor: const Color(0xFF00658D),
+                            child: InkWell(
+                              onTap: () => onSelect?.call(2),
+                              child: const SmallActionCard(
+                                icon: Icons.smart_toy_outlined,
+                                title: 'Ask AI\nMentor',
+                                backgroundColor: AppColors.tertiaryLight,
+                                iconColor: Color(0xFF00658D),
+                              ),
                             ),
                           ),
                         ],
