@@ -16,7 +16,8 @@ type VideoUploadData struct {
 }
 
 type VideoUploadResponse struct {
-	Success bool             `json:"success"`
-	Data    *VideoUploadData `json:"data,omitempty"`
-	Message string           `json:"message"`
+	HistoryStatus string           `json:"history_status" enums:"skipped,saved,unavailable"`
+	Success       bool             `json:"success"`
+	Data          *VideoUploadData `json:"data,omitempty"`
+	Message       string           `json:"message"`
 }

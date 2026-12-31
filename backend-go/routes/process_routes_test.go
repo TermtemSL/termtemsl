@@ -31,7 +31,7 @@ func TestProcessingWithLivePython(t *testing.T) {
 	router := gin.New()
 	group := router.Group("/api")
 	group.Use(middleware.RequireAuth(routeVerifier{identity: auth.Identity{UserID: uuid.New()}}))
-	RegisterProcessingRoutes(group, services.NewAIClient(origin))
+	RegisterProcessingRoutes(group, services.NewAIClient(origin), nil)
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	part, err := writer.CreateFormFile("video", filepath.Base(path))
@@ -113,7 +113,7 @@ func TestVideoProcessingThroughGo(t *testing.T) {
 			router := gin.New()
 			group := router.Group("/api")
 			group.Use(middleware.RequireAuth(routeVerifier{identity: auth.Identity{UserID: uuid.New()}}))
-			RegisterProcessingRoutes(group, services.NewAIClient(upstream.URL))
+			RegisterProcessingRoutes(group, services.NewAIClient(upstream.URL), nil)
 			var body bytes.Buffer
 			writer := multipart.NewWriter(&body)
 			part, _ := writer.CreateFormFile("video", tc.filename)
@@ -150,7 +150,7 @@ func TestProcessingRequiresVideoAndBoundsRequest(t *testing.T) {
 	router := gin.New()
 	group := router.Group("/api")
 	group.Use(middleware.RequireAuth(routeVerifier{identity: auth.Identity{UserID: uuid.New()}}))
-	RegisterProcessingRoutes(group, services.NewAIClient("http://127.0.0.1:1"))
+	RegisterProcessingRoutes(group, services.NewAIClient("http://127.0.0.1:1"), nil)
 	for _, size := range []int{0, 33<<20 + 1} {
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)

@@ -24,15 +24,17 @@ type VideoProcessor interface {
 
 type ProcessingHandler struct {
 	processor VideoProcessor
+	history   HistoryStore
 	// Only the small set of active requests is kept in memory.
 	mu     sync.Mutex
 	active map[uuid.UUID]bool
 	events *slog.Logger
 }
 
-func RegisterProcessingRoutes(group *gin.RouterGroup, processor VideoProcessor) {
+func RegisterProcessingRoutes(group *gin.RouterGroup, processor VideoProcessor, history HistoryStore) {
 	handler := &ProcessingHandler{
 		processor: processor,
+		history:   history,
 		active:    make(map[uuid.UUID]bool),
 		events:    slog.New(slog.NewJSONHandler(os.Stdout, nil)),
 	}
@@ -66,6 +68,7 @@ func (h *ProcessingHandler) finish(id uuid.UUID) {
 // @Security BearerAuth
 // @Param video formData file true "Short sign-language video (mp4, mov, avi, mkv, webm), maximum 32 MiB"
 // @Param source formData string false "Clip source" Enums(upload,camera,live) default(upload)
+// @Param save_history formData boolean false "Save only a real, non-live prediction to my history" default(false)
 // @Success 200 {object} model.VideoUploadResponse
 // @Failure 400 {object} map[string]string
 // @Failure 401 {object} map[string]string
@@ -95,9 +98,10 @@ func (h *ProcessingHandler) ProcessVideo(c *gin.Context) {
 	}
 	fields := c.Request.MultipartForm.Value
 	kind := c.DefaultPostForm("source", "upload")
-	if len(fields["source"]) > 1 ||
-		(kind != "upload" && kind != "camera" && kind != "live") {
-		c.JSON(400, gin.H{"error": "invalid source"})
+	save := c.DefaultPostForm("save_history", "false")
+	if len(fields["source"]) > 1 || len(fields["save_history"]) > 1 ||
+		(kind != "upload" && kind != "camera" && kind != "live") || (save != "true" && save != "false") {
+		c.JSON(400, gin.H{"error": "invalid source or save_history"})
 		return
 	}
 	source, err := file.Open()
@@ -136,5 +140,23 @@ func (h *ProcessingHandler) ProcessVideo(c *gin.Context) {
 	}
 	data := result.Data
 	frames, mode = data.FrameCount, data.Prediction.Mode
+	result.HistoryStatus = "skipped"
+	// An optional database write must never throw away a successful prediction.
+	if save == "true" && kind != "live" && mode == "model" {
+		entry := model.HistoryEntry{
+			ID:         uuid.New(),
+			Source:     kind,
+			Label:      data.Prediction.Label,
+			Confidence: data.Prediction.Confidence,
+			Mode:       mode,
+			FrameCount: frames,
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		defer cancel()
+		result.HistoryStatus = "unavailable"
+		if h.history != nil && h.history.Save(ctx, userID, entry) == nil {
+			result.HistoryStatus = "saved"
+		}
+	}
 	c.JSON(http.StatusOK, result)
 }

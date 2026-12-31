@@ -83,9 +83,11 @@ func main() {
 	// identity before its handler runs.
 	protectedAPI := r.Group("/api")
 	protectedAPI.Use(middleware.RequireAuth(authVerifier))
+	history := database.History{DB: db}
 	routes.RegisterAuthRoutes(protectedAPI)
-	// Python handles AI only; this protected Go route is the application entry point.
-	routes.RegisterProcessingRoutes(protectedAPI, services.NewAIClient(cfg.AIServiceURL))
+	routes.RegisterHistoryRoutes(protectedAPI, history)
+	// All three sources use the same authenticated route to Python.
+	routes.RegisterProcessingRoutes(protectedAPI, services.NewAIClient(cfg.AIServiceURL), history)
 
 	log.Printf("Server listening on %s", net.JoinHostPort(cfg.BindAddress, cfg.Port))
 	log.Printf("Swagger UI: http://localhost:%s/swagger/index.html", cfg.Port)
