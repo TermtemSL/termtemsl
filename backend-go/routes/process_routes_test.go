@@ -111,7 +111,7 @@ func TestVideoProcessingThroughGo(t *testing.T) {
 			var body bytes.Buffer
 			writer := multipart.NewWriter(&body)
 			part, _ := writer.CreateFormFile("video", tc.filename)
-			part.Write([]byte("video-bytes"))
+			part.Write([]byte("\x00\x00\x00\x18ftypisom"))
 			writer.Close()
 			request := httptest.NewRequest("POST", "/api/videos/process", &body)
 			request.Header.Set("Content-Type", writer.FormDataContentType())

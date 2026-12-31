@@ -10,7 +10,6 @@ import (
 	"project-backend/middleware"
 	"project-backend/model"
 	"project-backend/services"
-	"project-backend/utils"
 )
 
 type VideoProcessor interface {
@@ -32,7 +31,7 @@ func RegisterProcessingRoutes(group *gin.RouterGroup, processor VideoProcessor) 
 // @Accept multipart/form-data
 // @Produce json
 // @Security BearerAuth
-// @Param video formData file true "Short sign-language video (mp4, mov, avi, mkv), maximum 32 MiB"
+// @Param video formData file true "Short sign-language video (mp4, mov, avi, mkv, webm), maximum 32 MiB"
 // @Success 200 {object} model.VideoUploadResponse
 // @Failure 400 {object} map[string]string
 // @Failure 401 {object} map[string]string
@@ -46,33 +45,9 @@ func (h *ProcessingHandler) ProcessVideo(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
-	const maxVideo = 32 << 20
-	// Bound multipart parsing and remove any temporary files after the request.
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxVideo+(1<<20))
-	err := c.Request.ParseMultipartForm(4 << 20)
-	if c.Request.MultipartForm != nil {
-		defer c.Request.MultipartForm.RemoveAll()
-	}
-	if err != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			c.JSON(413, gin.H{"error": "video exceeds upload limit"})
-		} else {
-			c.JSON(400, gin.H{"error": "invalid multipart video upload"})
-		}
-		return
-	}
-	file, err := c.FormFile("video")
-	if err != nil {
-		c.JSON(400, gin.H{"error": "provide a video in field 'video'"})
-		return
-	}
-	if file.Size > maxVideo {
-		c.JSON(413, gin.H{"error": "video exceeds 32 MiB"})
-		return
-	}
-	if file.Size == 0 || !utils.IsValidVideo(file.Filename) {
-		c.JSON(400, gin.H{"error": "provide a nonempty mp4, mov, avi, or mkv video"})
+	defer removeUpload(c)
+	file := readUpload(c)
+	if file == nil {
 		return
 	}
 	source, err := file.Open()
