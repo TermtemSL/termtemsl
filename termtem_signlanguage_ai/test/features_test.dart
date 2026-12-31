@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:termtem_signlanguage_ai/features/admin/admin_screen.dart';
 import 'package:termtem_signlanguage_ai/features/education/education_screen.dart';
 import 'package:termtem_signlanguage_ai/features/translate/history_screen.dart';
 import 'package:termtem_signlanguage_ai/features/translate/translate_screen.dart';
@@ -172,5 +173,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(done, 2);
     expect(find.text('2/5 steps'), findsOneWidget);
+  });
+  testWidgets('directory hides internal details on denial', (tester) async {
+    final api = apiWith((r) async {
+      expect(r.url.path, '/api/admin/users');
+      expect(r.url.queryParameters['offset'], '0');
+      return http.Response('sensitive', 403);
+    });
+    await tester.pumpWidget(MaterialApp(home: AdminScreen(api: api)));
+    await tester.pumpAndSettle();
+    expect(find.text('Access denied.'), findsOneWidget);
+    expect(find.text('sensitive'), findsNothing);
   });
 }

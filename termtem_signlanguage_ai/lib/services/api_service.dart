@@ -125,6 +125,9 @@ class ApiService {
     return result;
   }
 
+  Future<bool> isAdmin() async =>
+      (await _send(http.Request('GET', _uri('me'))))['is_admin'] == true;
+
   Future<List<Map<String, dynamic>>> history({int offset = 0}) =>
       _list('history?offset=$offset');
 
@@ -144,6 +147,9 @@ class ApiService {
     if (result['steps_done'] is! int) throw _invalid;
     return result['steps_done'] as int;
   }
+
+  Future<List<Map<String, dynamic>>> users(int offset) =>
+      _list('admin/users?offset=$offset');
 
   Future<List<Map<String, dynamic>>> _list(String path) async {
     final data = (await _send(http.Request('GET', _uri(path))))['data'];

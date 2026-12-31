@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../services/auth_scope.dart';
 import 'setting_screen.dart';
+import '../features/admin/admin_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   final String userName;
@@ -77,6 +79,7 @@ class ProfileScreen extends StatelessWidget {
                 ),
                 child: const Text('Settings'),
               ),
+              const AdminLink(),
               FilledButton(
                 onPressed: () async {
                   final auth = AuthScope.of(context);
