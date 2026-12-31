@@ -8,6 +8,7 @@ import (
 )
 
 type Config struct {
+	BindAddress         string
 	Port                string
 	DatabaseURL         string
 	SupabaseURL         string
@@ -18,6 +19,8 @@ type Config struct {
 
 func Load() (Config, error) {
 	cfg := Config{
+		// Local development should not expose the legacy endpoint to the LAN.
+		BindAddress:         getEnv("BIND_ADDRESS", "127.0.0.1"),
 		Port:                getEnv("PORT", "8080"),
 		DatabaseURL:         os.Getenv("DATABASE_URL"),
 		SupabaseURL:         os.Getenv("SUPABASE_URL"),

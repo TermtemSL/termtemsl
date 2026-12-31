@@ -22,10 +22,21 @@ services:
       context: ./backend-go
       dockerfile: Dockerfile
     container_name: termtemsl-backend-go
+    depends_on:
+      ai-python:
+        condition: service_healthy
+    # Retain a bounded, rotating file of Go's structured AI events.
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       PORT: "8080"
+      GIN_MODE: release
+      BIND_ADDRESS: "0.0.0.0"
       # Docker DNS reaches Python; local go run uses http://127.0.0.1:8000.
       AI_SERVICE_URL: "http://ai-python:8000"
       DATABASE_URL: "${DATABASE_URL}"

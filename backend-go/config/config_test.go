@@ -49,3 +49,17 @@ func TestLoadRejectsMismatchedIssuer(t *testing.T) {
 		t.Fatal("Load() accepted an issuer from a different Supabase project")
 	}
 }
+
+func TestDevelopmentBinding(t *testing.T) {
+	setRequiredEnvironment(t)
+	t.Setenv("BIND_ADDRESS", "")
+	cfg, err := Load()
+	if err != nil || cfg.BindAddress != "127.0.0.1" {
+		t.Fatal("local Go must default to loopback")
+	}
+	t.Setenv("BIND_ADDRESS", "0.0.0.0")
+	cfg, err = Load()
+	if err != nil || cfg.BindAddress != "0.0.0.0" {
+		t.Fatal("container must be reachable on its network")
+	}
+}

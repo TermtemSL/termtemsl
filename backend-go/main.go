@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"log"
+	"net"
+	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -35,7 +37,7 @@ func main() {
 
 	db, err := database.Open(cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("database initialization failed: %v", err)
+		log.Fatal("database initialization failed, check the private connection settings")
 	}
 	defer db.Close()
 
@@ -52,7 +54,7 @@ func main() {
 		cfg.SupabaseJWTAudience,
 	)
 	if err != nil {
-		log.Fatalf("authentication verifier initialization failed: %v", err)
+		log.Fatal("authentication verifier initialization failed, check Supabase settings")
 	}
 	defer func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -62,9 +64,13 @@ func main() {
 		}
 	}()
 
-	r := gin.Default()
+	// Avoid logging request URLs, headers and Supabase tokens.
+	r := gin.New()
+	r.Use(gin.CustomRecoveryWithWriter(nil, func(c *gin.Context, _ any) {
+		c.AbortWithStatusJSON(500, gin.H{"error": "internal server error"})
+	}))
 
-	// CORS middleware
+	// Only the configured browser origins may read cross-origin responses.
 	r.Use(middleware.BrowserCORS())
 
 	// Public routes: health, the legacy upload endpoint, and Swagger remain
@@ -81,10 +87,20 @@ func main() {
 	// Python handles AI only; this protected Go route is the application entry point.
 	routes.RegisterProcessingRoutes(protectedAPI, services.NewAIClient(cfg.AIServiceURL))
 
-	log.Println("Server running on http://localhost:8080")
-	log.Println("Swagger UI: http://localhost:8080/swagger/index.html")
+	log.Printf("Server listening on %s", net.JoinHostPort(cfg.BindAddress, cfg.Port))
+	log.Printf("Swagger UI: http://localhost:%s/swagger/index.html", cfg.Port)
 
-	if err := r.Run(":" + cfg.Port); err != nil {
+	// Give uploads a finite read time and leave room for Python's 120s deadline.
+	server := &http.Server{
+		Addr:              net.JoinHostPort(cfg.BindAddress, cfg.Port),
+		Handler:           r,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       45 * time.Second,
+		WriteTimeout:      175 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    32 << 10,
+	}
+	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}
 }

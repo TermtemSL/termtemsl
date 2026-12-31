@@ -13,6 +13,8 @@ import (
 // access token before allowing the request to reach a protected handler.
 func RequireAuth(verifier auth.Verifier) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// A browser or proxy should never cache personal results or account details.
+		c.Header("Cache-Control", "no-store")
 		rawToken, ok := bearerToken(c.Request.Header)
 		if !ok {
 			abortUnauthorized(c)
