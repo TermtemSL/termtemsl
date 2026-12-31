@@ -127,6 +127,7 @@ class ApiService {
     http.BaseRequest request, {
     Duration timeout = const Duration(seconds: 12),
   }) async {
+    // Live sessions can outlast the original token, so read it for every clip.
     late final String token;
     try {
       token = await tokenProvider().timeout(const Duration(seconds: 12));

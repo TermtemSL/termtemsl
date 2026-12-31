@@ -138,6 +138,8 @@ Future<PlatformFile> _readClip(
     final bytes = await source.readAsBytes();
     if (bytes.isEmpty) throw CameraException('emptyVideo', null);
     if (bytes.length > limit) throw CameraException('tooLarge', null);
+    // Web previews use bytes. Live clips are deleted before the network
+    // request starts, even when the server might take a while to respond.
     keepForPreview = !kIsWeb && retainForPreview;
     return _CameraClip(
       name: name,

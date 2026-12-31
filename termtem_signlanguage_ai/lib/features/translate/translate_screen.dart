@@ -42,6 +42,7 @@ class _TranslateScreenState extends State<TranslateScreen> {
   bool isLoading = false;
   bool isPicking = false;
   ApiService? _api;
+  ApiService? _liveApi;
   bool _cameraClip = false;
 
   fp.PlatformFile? selectedVideo;
@@ -66,6 +67,8 @@ class _TranslateScreenState extends State<TranslateScreen> {
   @override
   void dispose() {
     _api?.close();
+    _liveApi?.close();
+    _liveApi = null;
     unawaited(_release(videoController, _cameraClip ? selectedVideo : null));
     super.dispose();
   }
@@ -85,20 +88,46 @@ class _TranslateScreenState extends State<TranslateScreen> {
     }
   }
 
-  Future<fp.PlatformFile?> _openCamera() async {
-    return await Navigator.of(context).push<fp.PlatformFile>(
-      MaterialPageRoute(builder: (_) => const CameraScreen()),
-    );
+  Future<fp.PlatformFile?> _openCamera({required bool live}) async {
+    final auth = AuthScope.of(context);
+    final api = ApiService(tokenProvider: auth.accessToken);
+    _liveApi = api;
+    try {
+      return await Navigator.of(context).push<fp.PlatformFile>(
+        MaterialPageRoute(
+          builder: (_) => CameraScreen(
+            live: live,
+            onWindow: (file) async {
+              final result = await api.uploadSelectedVideo(
+                file,
+                source: 'live',
+              );
+              final prediction = result['data']['prediction'];
+              final score = (prediction['confidence'] * 100).round();
+              return "${prediction['label']} · $score% · ${prediction['mode']}";
+            },
+          ),
+        ),
+      );
+    } finally {
+      if (_liveApi != null) api.close();
+      _liveApi = null;
+    }
   }
 
-  Future<void> pickVideoForReview({bool camera = false}) async {
+  Future<void> pickVideoForReview({
+    bool camera = false,
+    bool live = false,
+  }) async {
     if (isPicking || isLoading) return;
     setState(() => isPicking = true);
     try {
       await videoController?.pause();
       // The user may have left Translate while the player was pausing.
       if (!mounted || !_isVisible) return;
-      final file = camera ? await _openCamera() : await ApiService.pickVideo();
+      final file = camera
+          ? await _openCamera(live: live)
+          : await ApiService.pickVideo();
       if (file == null) return;
       if (!mounted || file.size > ApiService.maxVideoBytes) {
         if (camera) await releaseCameraClip(file);
@@ -250,7 +279,7 @@ class _TranslateScreenState extends State<TranslateScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Upload a video or record a sign.',
+                    'Upload a video, record a sign or start live translation.',
                     style: TextStyle(color: AppColors.textSoft, fontSize: 16),
                   ),
                   const SizedBox(height: 16),
@@ -264,6 +293,14 @@ class _TranslateScreenState extends State<TranslateScreen> {
                         onPressed: busy
                             ? null
                             : () => pickVideoForReview(camera: true),
+                      ),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.sensors),
+                        label: const Text('Live translation'),
+                        onPressed: busy
+                            ? null
+                            : () =>
+                                  pickVideoForReview(camera: true, live: true),
                       ),
                     ],
                   ),

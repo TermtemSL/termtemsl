@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:termtem_signlanguage_ai/features/translate/camera/camera_device.dart';
 import 'package:termtem_signlanguage_ai/features/translate/camera/camera_screen.dart';
+import 'package:termtem_signlanguage_ai/services/api_service.dart';
 
 class _FakeCamera implements CameraDevice {
   int starts = 0;
@@ -51,14 +52,20 @@ class _FakeCamera implements CameraDevice {
 
 void main() {
   late _FakeCamera camera;
+  late int requests;
   PlatformFile? returned;
 
   setUp(() {
     camera = _FakeCamera();
+    requests = 0;
     returned = null;
   });
 
-  Future<void> showCamera(WidgetTester tester) async {
+  Future<void> showCamera(
+    WidgetTester tester, {
+    bool live = true,
+    Future<String> Function()? respond,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
@@ -67,7 +74,17 @@ void main() {
               onPressed: () async {
                 returned = await Navigator.of(context).push<PlatformFile>(
                   MaterialPageRoute<PlatformFile>(
-                    builder: (_) => CameraScreen(device: camera),
+                    builder: (_) => CameraScreen(
+                      device: camera,
+                      live: live,
+                      onWindow: (clip) async {
+                        expect(clip, same(camera.clip));
+                        requests++;
+                        return respond == null
+                            ? 'Prediction $requests'
+                            : await respond();
+                      },
+                    ),
                   ),
                 );
               },
@@ -113,7 +130,7 @@ void main() {
     testWidgets(
       'manual capture returns a clip for review (automatic stop $automatic)',
       (tester) async {
-        await showCamera(tester);
+        await showCamera(tester, live: false);
         await tap(tester, 'Record');
         await tester.pump(const Duration(seconds: 9));
         expect(camera.stops, 0);
@@ -124,11 +141,106 @@ void main() {
         }
         await tester.pumpAndSettle();
         expect(returned, same(camera.clip));
+        expect(requests, 0);
         expect(camera.stops, 1);
         expect(camera.closes, 1);
       },
     );
   }
+
+  testWidgets('live windows wait for the previous response and show timing', (
+    tester,
+  ) async {
+    final pending = Completer<String>();
+    await showCamera(
+      tester,
+      respond: () async => requests == 1 ? pending.future : 'Second',
+    );
+    await tap(tester, 'Start live');
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 6));
+    expect(requests, 1);
+    expect(camera.starts, 1);
+    pending.complete('First');
+    // Flush the completed request, then draw the frame it scheduled.
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('First'), findsOneWidget);
+    expect(find.textContaining('Clip 1 · Server round trip'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Second'), findsOneWidget);
+    await tap(tester, 'Stop live');
+    await tester.pump(const Duration(seconds: 3));
+    expect(requests, 2);
+    expect(camera.stops, 3);
+    expect(camera.closes, 1);
+  });
+
+  testWidgets(
+    '422 allows a retry but another server failure stops the camera',
+    (tester) async {
+      await showCamera(
+        tester,
+        respond: () async {
+          if (requests == 1) {
+            throw const ApiException('No hands', statusCode: 422);
+          }
+          throw const ApiException('Server unavailable', statusCode: 502);
+        },
+      );
+      await tap(tester, 'Start live');
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.textContaining('Try signing again'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Server unavailable'), findsOneWidget);
+      expect(camera.starts, 2);
+      expect(camera.closes, 1);
+    },
+  );
+
+  testWidgets('stop releases the camera and ignores a late prediction', (
+    tester,
+  ) async {
+    final pending = Completer<String>();
+    await showCamera(tester, respond: () => pending.future);
+    await tap(tester, 'Start live');
+    await tester.pump(const Duration(seconds: 2));
+    await tap(tester, 'Stop live');
+    expect(camera.closes, 1);
+    pending.complete('Late');
+    await tester.pump();
+    expect(find.text('Late'), findsNothing);
+    expect(find.text('Camera off'), findsOneWidget);
+    expect(camera.starts, 1);
+  });
+
+  testWidgets('hidden app discards a partial clip and stays off on resume', (
+    tester,
+  ) async {
+    await showCamera(tester);
+    await tap(tester, 'Start live');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 3));
+    expect(camera.stops, 1);
+    expect(camera.closes, 1);
+    expect(requests, 0);
+    expect(find.text('Camera off'), findsOneWidget);
+  });
+
+  testWidgets('logout disposes an active recording without sending it', (
+    tester,
+  ) async {
+    await showCamera(tester);
+    await tap(tester, 'Start live');
+    // Logout removes the entire authenticated navigator, including this route.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 3));
+    expect(camera.stops, 1);
+    expect(camera.closes, 1);
+    expect(requests, 0);
+  });
 
   testWidgets(
     'permission denial can be retried and lens switching closes the previous camera',
@@ -156,6 +268,7 @@ void main() {
       await tester.pump();
       expect(camera.closes, 1);
       expect(camera.starts, 0);
+      expect(requests, 0);
     },
   );
 }
