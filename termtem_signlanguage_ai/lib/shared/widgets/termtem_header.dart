@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../core/theme/app_colors.dart';
 import '../../screens/profile_screen.dart';
 import '../../services/auth_scope.dart';
@@ -15,11 +16,7 @@ class TermtemHeader extends StatelessWidget {
   /// When true, a subtle shadow is rendered beneath the header.
   final bool showShadow;
 
-  const TermtemHeader({
-    super.key,
-    this.onProfileTap,
-    this.showShadow = false,
-  });
+  const TermtemHeader({super.key, this.onProfileTap, this.showShadow = false});
 
   @override
   Widget build(BuildContext context) {
@@ -58,13 +55,18 @@ class TermtemHeader extends StatelessWidget {
               ),
               const Spacer(),
               IconButton(
-                onPressed: onProfileTap ??
+                onPressed:
+                    onProfileTap ??
                     () {
+                      final user = AuthScope.of(context).user;
+                      final name = user?.userMetadata?['full_name'];
                       Navigator.of(context).push(
                         MaterialPageRoute(
                           builder: (_) => ProfileScreen(
-                            userName: AuthScope.of(context).user?.userMetadata?['full_name'] as String? ?? 'Member',
-                            userEmail: AuthScope.of(context).user?.email ?? '',
+                            userName: name is String && name.trim().isNotEmpty
+                                ? name.trim()
+                                : 'Member',
+                            userEmail: user?.email ?? '',
                           ),
                         ),
                       );

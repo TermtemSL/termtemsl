@@ -37,6 +37,46 @@ Go permits browser requests from `http://localhost:3000` and
 app elsewhere, explicitly add its trusted frontend origin to Go's BrowserCORS
 configuration. Deploy the API over HTTPS.
 
+## Password recovery by email code
+
+1. Open [Supabase Email Templates](https://supabase.com/dashboard/project/_/auth/templates)
+   for the same project as `config/dev.json`. Select **Reset password**.
+2. Set the subject to **Your Nong Termtem password reset code**.
+3. Replace the full HTML body with [reset-password.html](../supabase/templates/reset-password.html).
+   Keep `{{ .Token }}` exactly as written and save. The hosted project does
+   not pick up changes to the file automatically.
+4. Request a **new** email from the updated app. Previous emails still contain
+   links. Leave the Magic Link and Confirm Signup templates unchanged.
+
+The app verifies the code with `OtpType.recovery`. The template applies to all
+clients using the same Supabase project. Coordinate the change with any older
+clients that still expect reset links. For delivery issues, check the
+[email template](https://supabase.com/docs/guides/auth/auth-email-templates)
+and [SMTP settings](https://supabase.com/docs/guides/auth/auth-smtp).
+
+### Test the flow
+
+1. Choose **Forgot password?**, enter the account email, and tap **Send reset code**.
+   The next screen is the same for registered and unknown addresses.
+2. Read the newest email on any device. Enter the code in the app and tap
+   **Verify code**. The app accepts 6–10 digits and preserves leading zeroes.
+   **Resend code** becomes available after 60 seconds. If the app was closed,
+   re-enter the email and choose **I already have a code**.
+3. After verification, enter the new password twice and tap **Update password**
+   within 15 minutes. This in-app time limit starts after verification. Supabase
+   controls the validity of the emailed code separately.
+4. Sign in with the new password. The app requests sign-out on all devices
+   after the update. Cancelling discards only the temporary session.
+
+Registration and reset require at least 15 characters for new passwords.
+Existing passwords still work at sign-in. Match this policy in Supabase Auth
+for server-side enforcement. The Flutter UI and API token provider block a
+recovery session from entering the main app. That client-side guard does not
+restrict a token presented directly to an API.
+
+Run `flutter test test/password_recovery_test.dart test/widget_test.dart test/auth_service_test.dart`
+for mocked checks. They send no email and change no real password.
+
 ## Video flow
 
 Flutter requests the current Supabase token, refreshing an expired session, then
