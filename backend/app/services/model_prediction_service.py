@@ -3,6 +3,7 @@ from typing import Dict, Any
 from tensorflow import keras
 import numpy as np
 import json
+import logging
 import os
 
 # Match model_info.json
@@ -46,12 +47,6 @@ class ModelPredictionService(PredictionService):
             "MODEL_INFO_PATH", os.path.join(MODEL_DIR, "model_info.json")
         ))
 
-        # Debug prints to check if backend can find model files
-        print("MODEL PATH:", self.model_path)
-        print("MODEL EXISTS:", os.path.exists(self.model_path))
-        print("MODEL INFO PATH:", self.model_info_path)
-        print("MODEL INFO EXISTS:", os.path.exists(self.model_info_path))
-
         self.model = self._load_model() #  Load Keras model and label names
         self.class_names = self._load_class_names()
 
@@ -59,7 +54,6 @@ class ModelPredictionService(PredictionService):
         if not os.path.exists(self.model_path):
             raise FileNotFoundError(f"Model not found: {self.model_path}")
 
-        print(f"Loading Keras model from {self.model_path}")
         return keras.models.load_model(self.model_path, compile=False)
 
     def _load_class_names(self):
@@ -105,8 +99,9 @@ class ModelPredictionService(PredictionService):
                 "mode": "model"
             }
 
-        except Exception as e:
-            print("Prediction error:", e)
+        except Exception:
+            # Library errors can include temporary paths or model inputs.
+            logging.getLogger(__name__).error("Model prediction failed")
             return {
                 "label": "prediction_error",
                 "confidence": 0.0,

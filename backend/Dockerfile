@@ -16,9 +16,8 @@ RUN python -m pip install -r requirements.txt
 COPY backend/app ./app
 COPY models/lstm_model.keras models/model_info.json /app/models/
 
-# Keep uploaded videos and landmark output writable without running as root.
-RUN useradd --create-home ai && mkdir -p uploads outputs \
-    && chown -R ai:ai /app
+# The non-root worker only needs temporary files. Keep code and model read-only.
+RUN useradd --create-home ai
 USER ai
 EXPOSE 8000
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

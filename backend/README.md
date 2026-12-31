@@ -1,192 +1,98 @@
-# TermtemSL API Backend
+# TermtemSL Python inference service
 
-This is the Python AI service for TermtemSL. Go (`backend-go/`) is the main application
-API. This service retains MediaPipe landmark extraction and Keras prediction.
+FastAPI accepts one complete clip in the `file` field of `POST /api/video/upload`.
+Each request starts a new MediaPipe session and returns a single prediction.
+The service has no user authentication. Keep it on a private network and route
+app requests through the [Go API](../backend-go/README.md).
 
-## Run with Docker (Mac or Windows)
+## Run with Docker
 
-From the repository root, with Docker Desktop running:
+For the full app, follow the [project setup](../README.md#installation-guide).
+To work on inference alone, run these commands from the repository root.
 
 ```sh
 docker compose up -d --build ai-python
 docker compose ps ai-python
-docker compose logs -f ai-python
+docker compose logs --tail=30 ai-python
 ```
 
-The first build downloads Python and AI dependencies. No host Python installation
-is needed. Only this service starts, so an existing Go server on port 8080 can stay running.
+- [Python health](http://127.0.0.1:8000/health) returns `{"status":"ok"}`.
+- [Python API docs](http://127.0.0.1:8000/docs) let you test extraction directly.
 
-- Liveness: `http://localhost:8000/health`
-- Python API documentation: `http://localhost:8000/docs`
-- Go API documentation: `http://localhost:8080/swagger/index.html`
+Compose copies `models/lstm_model.keras` and `models/model_info.json` into the
+image. The default mode loads the model and its Thai labels at startup.
+For a mock test, set `AI_PREDICTION_MODE=mock` in the root `.env` and recreate
+the service. Mock mode still runs MediaPipe and returns a random label. Restore
+`model` and recreate the service before testing real predictions.
 
-In Python's docs, execute `POST /api/video/upload`, choosing a short sign-language
-video in the `file` field. Confirm `success: true`, a positive `frame_count`,
-`landmarks_detected: true`, and `prediction.mode: model`. A random mock label is
-not evidence of trained-model inference. Blank or unreadable videos should report
-`success: false`; this legacy endpoint currently wraps processing errors in HTTP 200.
+## Check a result
 
-Compose defaults to real-model mode and copies `models/lstm_model.keras` and
-`models/model_info.json` into the image. Missing model artifacts fail startup.
-The JSON metadata supplies the Thai class names. Uploaded files and landmark JSON
-are stored in separate Docker volumes, not in Supabase.
+In the Python docs, use **Try it out** on `POST /api/video/upload`, choose a
+short video with both hands and the upper body visible, and select **Execute**.
+Check the actual **Server response**. A successful real prediction includes
+`success: true`, a positive `frame_count`, `landmarks_detected: true` and
+`prediction.mode: model`. A successful request can still have low confidence
+or an incorrect prediction.
 
-For an explicit mock smoke test, set `AI_PREDICTION_MODE=mock` in the root `.env`,
-then recreate the service with the same Compose command. Restore `model` afterward.
-Mock mode still performs MediaPipe extraction but returns random predictions.
-No Supabase credentials are passed to Python.
+| Python response | Meaning |
+| --- | --- |
+| 200 and `success: false` | Processing failed. For example, the clip had no readable frames or landmarks. Go reports 422 for this case. |
+| 403 | A browser tried to upload directly from a different origin. Use Go from Flutter. |
+| 411 or 413 | A fixed Content-Length is required and the multipart request must be at most 33 MiB. |
+| 422 | The expected upload field is missing or invalid. |
+| 429 | Both processing slots are in use. Wait before retrying. |
+| 504 | Landmark extraction took too long. Try a shorter clip. |
 
-Run automated container smoke checks from the repository root:
+## Processing and privacy
+
+1. `app/main.py` checks request size and limits each Python worker to two
+   simultaneous uploads before FastAPI reads multipart data.
+2. `app/utils/file_utils.py` checks the extension, file header and 32 MiB file
+   limit. Supported formats are MP4, MOV, AVI, MKV and WebM. Codec support
+   depends on the decoder in the image.
+3. `app/services/mediapipe_service.py` reads up to 600 frames with a maximum
+   size of 1920 × 1080 or 1080 × 1920. It checks a 90-second deadline between
+   frames. This check cannot interrupt a single stalled native decoder call.
+4. `app/services/video_service.py` gives the pose and hand landmark JSON to
+   the configured predictor. It removes the temporary directory containing
+   both the clip and JSON on return or error. The compatibility field
+   `coordinates_file` is an empty string. Old Docker volumes from earlier
+   versions may still contain files.
+
+## Automated checks
+
+Run these from the repository root while the AI container is running.
+The commands below use a POSIX shell.
 
 ```sh
-docker compose cp backend/smoke_test.py ai-python:/tmp/smoke_test.py
-docker compose exec -e PYTHONPATH=/app/backend ai-python python /tmp/smoke_test.py
+docker compose exec -T ai-python python -m pip check
+docker compose exec -T ai-python python - < backend/test_processing.py
+docker compose exec -T ai-python python - < backend/smoke_test.py
 ```
 
-These check HTTP health/schema, model inference on synthetic coordinates, and
-rejection of a generated blank video through MediaPipe. They do not measure sign
-recognition accuracy; a real sign-language video still needs manual verification.
+The unit tests check headers, request limits, frame limits, cleanup and
+error handling in mock mode. The smoke tests check HTTP health, the upload
+schema, real model inference on synthetic coordinates and rejection of
+blank MP4 and WebM clips. A real sign-language video is still needed to
+assess accuracy.
 
-Verified on Apple Silicon: image build, dependency consistency (`pip check`),
-container health, and all three smoke checks passed. A 60-frame excerpt of the
-existing uploaded video decoded successfully but contained no detected landmarks,
-so it was correctly rejected. Use a short clip with visible hands and upper body
-for the next positive video test. Windows/AMD64 has not yet been tested.
+To stop Python, run `docker compose stop ai-python`. This also makes video
+processing unavailable to Go until the service starts again.
+
+## Run locally without Docker
+
+Use Python 3.11. From the repository root on macOS or Linux, run the following.
+Keep an existing `backend/.env` if you already have one.
 
 ```sh
-docker compose stop ai-python
+cd backend
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+cp -n .env.example .env
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-Go now forwards authenticated `POST /api/videos/process` requests to this service.
-Live-camera streaming is not implemented. Flutter sends authenticated processing requests through Go. Camera
-capture belongs on the client; the container processes uploaded video/frames.
-
-## Setup Instructions
-
-1.  **Navigate to the backend directory:**
-    ```bash
-    cd backend
-    ```
-
-2.  **Use Python 3.11 and create a virtual environment:**
-    ```bash
-    python -m venv venv
-    venv\Scripts\activate  # On Windows
-    # source venv/bin/activate  # On Linux/macOS
-    ```
-
-3.  **Install requirements:**
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-4.  **Set up environment variables:**
-    Copy `.env.example` to `.env` and configure it:
-    ```bash
-    cp .env.example .env
-    ```
-
-5.  **Run the application:**
-    ```bash
-    uvicorn app.main:app --reload
-    ```
-
-The API will be available at `http://127.0.0.1:8000`. You can test the endpoints at `http://127.0.0.1:8000/docs`.
-
-
-# Project Structure
-
-```text
-Frontend (Flutter Web / Mobile)
-        ↓ Upload Video
-FastAPI Route Layer
-        ↓
-Video Service
-        ↓
-MediaPipe Service
-        ↓
-Extract Landmark Coordinates
-        ↓
-Save Landmark JSON
-        ↓
-Prediction Service
-   ├── Mock Prediction Service
-   └── Real Model Prediction Service
-        ↓
-Return Prediction Result
-```
-
-
-
-# Backend Workflow
-
-1. User uploads a sign language video from the Flutter frontend.
-2. FastAPI receives the uploaded video through API routes.
-3. The Video Service saves and manages the uploaded file.
-4. The MediaPipe Service processes the video frame-by-frame.
-5. MediaPipe extracts:
-   - Pose landmarks
-   - Left hand landmarks
-   - Right hand landmarks
-6. Landmark coordinates are saved as JSON data.
-7. The Prediction Service performs AI inference:
-   - Mock prediction for testing
-   - Real Keras model prediction (`PREDICTION_MODE=model`)
-8. The backend returns the prediction result to the frontend.
-
-# Main Components
-
-## FastAPI Route Layer
-Handles:
-- API endpoints
-- Video uploads
-- Request validation
-- Response formatting
-
-Main file:
-```text
-app/routes/video_routes.py
-```
-
----
-
-## Video Service
-Responsible for:
-- Saving uploaded videos
-- Managing processing workflow
-- Connecting MediaPipe and prediction services
-
-Main file:
-```text
-app/services/video_service.py
-```
-
----
-
-## MediaPipe Service
-Uses MediaPipe Holistic for:
-- Frame extraction
-- Pose detection
-- Hand landmark detection
-- Coordinate extraction
-- Landmark JSON generation
-
-Main file:
-```text
-app/services/mediapipe_service.py
-```
-
----
-
-## Prediction Service
-Handles AI prediction logic.
-
-Includes:
-- Mock prediction service
-- Real model prediction service
-
-Main files:
-```text
-app/services/mock_prediction_service.py
-app/services/model_prediction_service.py
-```
+On Windows use `py -3.11 -m venv .venv` and `.venv\Scripts\activate` in
+Command Prompt. Copy `.env.example` to `.env` if needed. The Python
+environment file uses `PREDICTION_MODE`, `MODEL_PATH` and `MODEL_INFO_PATH`.
