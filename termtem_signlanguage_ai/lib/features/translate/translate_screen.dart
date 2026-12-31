@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'utils/video_preview.dart';
+import 'camera/camera_screen.dart';
 import '../../services/auth_scope.dart';
 
 import 'package:flutter/material.dart';
@@ -11,7 +14,6 @@ import '../../services/api_service.dart';
 import 'utils/confidence_utils.dart';
 import 'widgets/video_upload_card.dart';
 import 'widgets/translation_result_card.dart';
-import 'widgets/quick_action_card.dart';
 import 'widgets/hint_bubble.dart';
 
 /// Translate feature — root screen and state orchestrator.
@@ -23,7 +25,7 @@ import 'widgets/hint_bubble.dart';
 ///   - [pickVideoForReview], [uploadAndTranslate], [clearSelectedVideo]
 ///
 /// Extracted widgets ([VideoUploadCard], [TranslationResultCard],
-/// [QuickActionCard], [HintBubble]) receive data + callbacks via constructor
+/// [HintBubble]) receive data + callbacks via constructor
 /// parameters and contain no business logic.
 class TranslateScreen extends StatefulWidget {
   const TranslateScreen({super.key});
@@ -40,28 +42,67 @@ class _TranslateScreenState extends State<TranslateScreen> {
   bool isLoading = false;
   bool isPicking = false;
   ApiService? _api;
+  bool _cameraClip = false;
 
   fp.PlatformFile? selectedVideo;
   VideoPlayerController? videoController;
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
+  bool get _isVisible =>
+      Visibility.of(context) && ModalRoute.isCurrentOf(context) != false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // A hidden tab is still mounted. Pause the video preview when switching
+    // tabs or opening another route, but let an upload finish in memory.
+    final player = videoController;
+    if (!_isVisible && player != null && player.value.isPlaying) {
+      unawaited(player.pause());
+    }
+  }
+
   @override
   void dispose() {
     _api?.close();
-    videoController?.dispose();
+    unawaited(_release(videoController, _cameraClip ? selectedVideo : null));
     super.dispose();
   }
 
   // ── Actions ────────────────────────────────────────────────────────────────
 
-  Future<void> pickVideoForReview() async {
+  // Only delete temporary files created by our camera. The user's selected
+  // video belongs to them and must stay in their photo library.
+  Future<void> _release(
+    VideoPlayerController? player,
+    fp.PlatformFile? clip,
+  ) async {
+    try {
+      await player?.dispose();
+    } finally {
+      if (clip != null) await releaseCameraClip(clip);
+    }
+  }
+
+  Future<fp.PlatformFile?> _openCamera() async {
+    return await Navigator.of(context).push<fp.PlatformFile>(
+      MaterialPageRoute(builder: (_) => const CameraScreen()),
+    );
+  }
+
+  Future<void> pickVideoForReview({bool camera = false}) async {
     if (isPicking || isLoading) return;
     setState(() => isPicking = true);
     try {
-      final file = await ApiService.pickVideo();
-      if (file == null || !mounted) return;
-      if (file.size > 32 * 1024 * 1024) {
+      await videoController?.pause();
+      // The user may have left Translate while the player was pausing.
+      if (!mounted || !_isVisible) return;
+      final file = camera ? await _openCamera() : await ApiService.pickVideo();
+      if (file == null) return;
+      if (!mounted || file.size > ApiService.maxVideoBytes) {
+        if (camera) await releaseCameraClip(file);
+        if (!mounted || !_isVisible) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Video exceeds 32 MiB. Choose a shorter clip.'),
@@ -69,24 +110,38 @@ class _TranslateScreenState extends State<TranslateScreen> {
         );
         return;
       }
-      final controller = await createVideoPreview(file);
+      VideoPlayerController? controller;
+      try {
+        controller = await createVideoPreview(file);
+      } catch (_) {
+        if (camera) await releaseCameraClip(file);
+        rethrow;
+      }
       if (!mounted) {
-        await controller?.dispose();
+        await _release(controller, camera ? file : null);
         return;
       }
       final previous = videoController;
+      final previousClip = _cameraClip ? selectedVideo : null;
       setState(() {
+        _cameraClip = camera;
         selectedVideo = file;
         videoController = controller;
         predictionText = 'Video selected. Ready to translate.';
         confidence = 0;
         mode = '-';
       });
-      await previous?.dispose();
-    } catch (_) {
-      if (mounted) {
+      await _release(previous, previousClip);
+    } catch (error) {
+      if (mounted && _isVisible) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open the selected video.')),
+          SnackBar(
+            content: Text(
+              error is ApiException
+                  ? error.message
+                  : 'Could not open the selected video.',
+            ),
+          ),
         );
       }
     } finally {
@@ -112,7 +167,10 @@ class _TranslateScreenState extends State<TranslateScreen> {
     });
 
     try {
-      final response = await _api!.uploadSelectedVideo(selectedVideo!);
+      final response = await _api!.uploadSelectedVideo(
+        selectedVideo!,
+        source: _cameraClip ? 'camera' : 'upload',
+      );
       if (!mounted) return;
       final prediction = response['data']['prediction'];
 
@@ -142,14 +200,16 @@ class _TranslateScreenState extends State<TranslateScreen> {
   Future<void> clearSelectedVideo() async {
     if (isLoading || isPicking) return;
     final previous = videoController;
+    final previousClip = _cameraClip ? selectedVideo : null;
     setState(() {
+      _cameraClip = false;
       selectedVideo = null;
       videoController = null;
       predictionText = 'No translation yet';
       confidence = 0.0;
       mode = '-';
     });
-    await previous?.dispose();
+    await _release(previous, previousClip);
   }
 
   void _togglePlayback() {
@@ -164,10 +224,11 @@ class _TranslateScreenState extends State<TranslateScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final busy = isLoading || isPicking;
     final confidenceColor = getConfidenceColor(confidence);
     final confidenceLevel = getConfidenceLevel(confidence);
 
-    return Container(
+    return Material(
       color: AppColors.background,
       child: Column(
         children: [
@@ -189,10 +250,24 @@ class _TranslateScreenState extends State<TranslateScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Capture gestures and turn them into words instantly.',
+                    'Upload a video or record a sign.',
                     style: TextStyle(color: AppColors.textSoft, fontSize: 16),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        icon: const Icon(Icons.videocam_outlined),
+                        label: const Text('Record clip'),
+                        onPressed: busy
+                            ? null
+                            : () => pickVideoForReview(camera: true),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
 
                   // ── upload card ─────────────────────────────────────────
                   VideoUploadCard(
@@ -216,28 +291,6 @@ class _TranslateScreenState extends State<TranslateScreen> {
                     mode: mode,
                     confidenceColor: confidenceColor,
                     confidenceLevel: confidenceLevel,
-                  ),
-                  const SizedBox(height: 24),
-
-                  // ── quick actions row ───────────────────────────────────
-                  Row(
-                    children: const [
-                      Expanded(
-                        child: QuickActionCard(
-                          icon: Icons.history,
-                          title: 'Recent',
-                          subtitle: '24 translations',
-                        ),
-                      ),
-                      SizedBox(width: 16),
-                      Expanded(
-                        child: QuickActionCard(
-                          icon: Icons.star,
-                          title: 'Saved',
-                          subtitle: '8 phrases',
-                        ),
-                      ),
-                    ],
                   ),
                   const SizedBox(height: 24),
 
