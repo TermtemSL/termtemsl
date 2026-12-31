@@ -1,156 +1,71 @@
-# Thai Sign Language AI Project
+# TermtemSL · Thai Sign Language AI
 
-A Deep Learning-based Thai Sign Language platform designed to improve communication accessibility between hearing-impaired users and the general public through AI-powered sign language recognition and interaction systems.
+TermtemSL recognizes Thai Sign Language gestures in short videos. Upload a clip
+or record a sign to see a predicted label and confidence score. The project aims
+to make communication and sign practice more accessible to Deaf and hearing users.
 
----
+[Installation](#installation-guide) · [Component guides](#component-guides) · [Team guidelines](#team-development-guidelines)
 
-# Project Overview
+## What works today
 
-This project focuses on building an intelligent Thai Sign Language ecosystem using Deep Learning, Computer Vision, and AI technologies. The platform aims to recognize Thai sign language gestures from video or camera input and translate them into understandable text and speech outputs.
+- **Translate** accepts uploaded videos and silent camera recordings of up to
+  10 seconds. Live mode records for two seconds, waits for one prediction, then
+  records again. Gestures during processing are missed.
+- **History** lets you save a prediction from an upload or manual recording.
+  Saving starts off. Live clips and mock results stay out of history.
+- **Education** records self-reported practice steps. Home shows your progress.
+- **Accounts** use Supabase for sign-in and password recovery. Approved admins
+  can view a read-only list of account IDs and creation dates.
 
-The long-term vision of this project is to create a scalable and accessible communication assistant that can:
-- Detect and classify Thai sign language gestures in real time
-- Translate sign language into readable text
-- Support speech output for verbal communication
-- Provide educational resources for learning Thai sign language
-- Integrate AI chatbot interaction with sign language interfaces
+Each prediction covers a single clip. Continuous sentence recognition,
+text-to-speech, an AI tutor and graded lessons remain planned features.
 
----
+## How it works
 
-# Why This Project?
+Flutter signs users in through Supabase Auth and sends each clip to the Go API.
+Go verifies the access token, calls the Python service and manages access to
+PostgreSQL. Python uses OpenCV and MediaPipe to extract landmarks and a
+TensorFlow/Keras LSTM to predict the sign. The model runs independently for
+each clip.
 
-Communication barriers remain a major challenge for hearing-impaired communities, especially for Thai Sign Language where publicly available AI tools and datasets are still limited compared to other languages.
+## Installation guide
 
-This project was chosen because:
-- Thai Sign Language AI research is still relatively underdeveloped
-- The problem has meaningful real-world social impact
-- It combines multiple interesting AI fields:
-  - Deep Learning
-  - Computer Vision
-  - Human-Computer Interaction
-  - Natural Language Processing
-  - Real-time AI systems
+For a local web setup, use Docker Compose, Flutter with Dart 3.13 or newer,
+Chrome and a Supabase project. Run the following steps from the repository root.
 
----
+1. **Configure Go.** Copy [`.env.example`](.env.example) to `.env` if it doesn't
+   exist. Set the database connection and the three Supabase Auth values in
+   the [Go configuration guide](backend-go/README.md#configuration).
+2. **Set up saved data.** For history, lessons and admin access, follow the
+   [database guide](backend-go/database/README.md). Go checks database
+   connectivity at startup. It never applies migrations automatically.
+3. **Start the services.** Compose starts Go after the Python health check passes.
 
-# Why Deep Learning?
-
-Traditional approaches such as rule-based systems or handcrafted feature extraction struggle with:
-- Complex hand movements
-- Different lighting conditions
-- Camera angles
-- Dynamic gestures
-- User variations
-
-Deep Learning provides stronger capabilities for:
-- Automatic feature extraction
-- Spatial pattern recognition
-- Temporal sequence learning
-- Real-time inference
-- Higher scalability for larger datasets
-
----
-
-# Current Tech Stack
-
-## Frontend
-- Flutter
-
-## Backend
-- Go + Gin for REST APIs, business logic, Swagger, and PostgreSQL access
-- Python + FastAPI for MediaPipe and trained-model inference
-
-## AI / Deep Learning
-- TensorFlow / Keras (current LSTM inference model)
-- OpenCV
-- NumPy
-- Pandas
-
-## Database / Infrastructure
-- Supabase
-- PostgreSQL
-- Docker
-
-## Other Tools
-- Git & GitHub
-- Streamlit (Prototype/Testing)
-- Selenium (Dataset Collection)
-
----
-
-# Planned Features
-
-- [ ] Thai sign language recognition from camera input
-- [ ] Real-time AI translation
-- [ ] Sign-to-text conversion
-- [ ] Text-to-speech output
-- [ ] AI chatbot integration
-- [ ] Dataset management system
-- [ ] Educational sign language dictionary
-- [ ] User authentication and profiles
-- [ ] Interactive learning modules
-
----
-
-# Installation Guide
-
-## Backend Setup
-
-The Go service is the main application and business API. It currently provides health checks,
-local video upload, Swagger documentation, a Supabase PostgreSQL connection, and local verification
-of Supabase Auth access tokens. For setup and testing instructions, see the
-[Go Backend README](./backend-go/README.md).
-
-To run the Go API locally, configure the database and public Supabase Auth metadata in the current shell and run:
-
-```powershell
-cd backend-go
-$env:DATABASE_URL = "your-real-supabase-connection-string"
-$env:SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co"
-$env:SUPABASE_JWT_ISSUER = "https://YOUR_PROJECT_REF.supabase.co/auth/v1"
-$env:SUPABASE_JWT_AUDIENCE = "authenticated"
-go run .
-```
-
-Supabase owns account registration, passwords, OAuth providers, and sessions. The Go backend does not implement Google OAuth directly; it verifies the Supabase bearer token regardless of whether the user signed in with email/password or an OAuth provider configured through Supabase.
-
-The Python service under [`backend/`](./backend/) contains the MediaPipe and trained-model
-inference implementation. Go forwards authenticated processing requests to this AI service;
-see the [Python Backend README](./backend/README.md) for its standalone setup.
-
-Run the Python AI service alone with `docker compose up -d --build ai-python` from the
-repository root. Open `http://localhost:8000/docs` to verify video processing. Docker
-provides Python 3.11, so a host Python installation is unnecessary.
-Flutter now signs in with Supabase and calls protected `POST /api/videos/process`
-on Go to forward videos to Python. See the [Flutter README](./termtem_signlanguage_ai/README.md)
-for local auth configuration, browser setup, and optional Google sign-in.
-
-## Frontend Setup
-
-The frontend is a Flutter application. To run and build the mobile app, you will need Android Studio.
-
-### Prerequisites
-- Install [Flutter SDK](https://flutter.dev/docs/get-started/install)
-- Install [Android Studio](https://developer.android.com/studio) (required for the Android emulator and SDK tools)
-- Run `flutter doctor` in your terminal to verify that all prerequisites are met.
-
-### Running the Application
-
-1. **Navigate to the frontend directory:**
-   ```bash
-   cd termtem_signlanguage_ai
+   ```sh
+   docker compose up -d --build
+   docker compose ps
    ```
 
-2. **Install Flutter dependencies:**
-   ```bash
-   flutter pub get
-   ```
+   Check [Go health](http://127.0.0.1:8080/health) and
+   [Python health](http://127.0.0.1:8000/health). Both should return
+   `{"status":"ok"}`. The [Swagger UI](http://127.0.0.1:8080/swagger/index.html)
+   lists the application endpoints.
 
-3. **Run the app:**
-   Ensure you have an emulator running in Android Studio or a physical device connected, then run:
-   ```bash
-   flutter run
-   ```
+4. **Start Flutter.** Follow the [browser setup](termtem_signlanguage_ai/README.md#local-browser-setup)
+   to configure the same Supabase project and run the app on port 3000.
+   Sign in and try a short clip in **Translate**.
+
+To stop both services from the repository root, run `docker compose down`.
+Keep `.env` and `termtem_signlanguage_ai/config/dev.json` local.
+
+## Component guides
+
+| Guide | What it covers |
+| --- | --- |
+| [Flutter app](termtem_signlanguage_ai/README.md) | Browser and mobile setup, password reset, Google sign-in and camera checks |
+| [Go API](backend-go/README.md) | Configuration, authenticated requests, error responses and Swagger |
+| [Python inference](backend/README.md) | Model and mock modes, video limits and inference tests |
+| [PostgreSQL](backend-go/database/README.md) | Migrations, database roles, permissions and isolation tests |
 
 ---
 

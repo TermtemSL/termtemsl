@@ -1,31 +1,22 @@
-# Termtem Flutter
+# TermtemSL Flutter app
 
-The redesigned app requires a Supabase session before opening its main screens.
-Email/password sign-in and registration use Supabase Auth. The SDK persists the
-session and refreshes tokens. Logout clears local authentication and protected
-navigation. Profile name/email come from the signed-in user.
-
-Use a Flutter SDK with Dart 3.13 or newer for the resolved dependencies.
+The app uses Supabase Auth for sign-in and the [Go API](../backend-go/README.md)
+for translation, history and lessons. Use Flutter with Dart 3.13 or newer.
 
 ## Local browser setup
 
-1. Copy `config/dev.example.json` to `config/dev.json` (an ignored local file).
+Start the [backend services](../README.md#installation-guide) first. For the
+steps below, work in `termtem_signlanguage_ai/`.
+
+1. Copy [`config/dev.example.json`](config/dev.example.json) to `config/dev.json`
+   if it doesn't exist. Git ignores the local file.
 2. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` using the same Supabase project
    as Go. Use the public publishable key or legacy anon key. Never use a secret,
    service-role key, database password, or JWT signing secret in Flutter.
 3. Enable the Email provider in Supabase Authentication. With email confirmation
    enabled, confirm the account before signing in. Set the confirmation redirect
    / Site URL to your app address in Supabase URL Configuration.
-4. Start Go and Python from the repository root:
-
-   ```sh
-   docker compose up -d --build
-   ```
-
-   Alternatively, keep Python in Docker and run `go run .` from `backend-go`.
-   Restart any existing Go process to load the browser CORS changes. Do not run
-   local Go and container Go on port 8080 together.
-5. From this Flutter directory:
+4. Run the web app in Chrome.
 
    ```sh
    flutter pub get
@@ -33,9 +24,8 @@ Use a Flutter SDK with Dart 3.13 or newer for the resolved dependencies.
    ```
 
 Go permits browser requests from `http://localhost:3000` and
-`http://127.0.0.1:3000`, including the Authorization header. Before hosting the
-app elsewhere, explicitly add its trusted frontend origin to Go's BrowserCORS
-configuration. Deploy the API over HTTPS.
+`http://127.0.0.1:3000`. For a different web origin, update the
+[Go CORS configuration](../backend-go/middleware/cors.go) and restart Go.
 
 ## Password recovery by email code
 
@@ -77,20 +67,30 @@ restrict a token presented directly to an API.
 Run `flutter test test/password_recovery_test.dart test/widget_test.dart test/auth_service_test.dart`
 for mocked checks. They send no email and change no real password.
 
-## Video flow
+## Recorded and live translation
 
-Flutter requests the current Supabase token, refreshing an expired session, then
-posts multipart field `video` to Go's `/api/videos/process` on port 8080. Go
-verifies the token and forwards to Python. Flutter displays the returned label,
-confidence, and model/mock mode. Prediction confidence is not a guarantee of
-correctness. The client enforces 32 MiB, reports server errors, and bounds waiting
-time. Leaving the screen closes the HTTP client; Python may continue processing
-an already-submitted video.
+Open **Translate** and choose a video up to 32 MiB or select **Record clip** to
+capture up to 10 seconds without audio. Review the clip, then select
+**Start Translation**. The result shows the label, confidence and model or
+mock mode. Use localhost or HTTPS for browser camera access.
 
-Uploads no longer call Python directly. No prediction history/profile database
-is implemented here; other redesigned feature cards and chat remain demo UI.
+**Live translation** records a two-second clip and waits for its prediction before
+recording the next one. The displayed round trip excludes recording time. During
+this wait gestures are missed. Stop releases the camera and discards late
+results. An in-flight request can finish on the server. Hiding the app stops
+capture. Restart it explicitly when you return.
 
-## Google sign-in (optional, not configured by this repository)
+Switching tabs pauses the preview and keeps the clip, result and history
+switch in memory. A pending translation can finish on another tab. Use **×**
+to clear the clip and result. Signing out or restarting clears the tab state.
+
+**Save predictions to history** starts off. It applies only to uploads and
+manual recordings in model mode. History shows 50 results per page and allows deletion.
+History, lesson progress and the admin directory require the
+[database migrations](../backend-go/database/README.md). If a history write
+fails, the app still displays the prediction.
+
+## Optional Google sign-in
 
 Keep `ENABLE_GOOGLE_LOGIN` false until configuration is complete.
 
@@ -108,16 +108,18 @@ Keep `ENABLE_GOOGLE_LOGIN` false until configuration is complete.
    Callback schemes are registered in the Android/iOS/macOS projects. Windows
    and Linux native OAuth callback registration is not included; use web first.
 
-Google OAuth still requires a live provider/redirect test after dashboard setup.
-Official setup: https://supabase.com/docs/guides/auth/social-login/auth-google
+Test the full redirect in the target browser or device after following the
+[Supabase Google sign-in guide](https://supabase.com/docs/guides/auth/social-login/auth-google).
 
 ## Native targets
 
-For an Android emulator, set `API_BASE_URL` to `http://10.0.2.2:8080` (also the
-native Android default). Debug cleartext access is scoped to the emulator host.
-Physical devices need a reachable HTTPS API URL; their localhost is the device,
-not your development machine. Native runtime behavior must be verified on the
-target device. macOS network and user-selected file entitlements are included.
+- **Android emulator** — Set `API_BASE_URL` in `config/dev.json` to
+  `http://10.0.2.2:8080`. The example file uses a browser loopback address.
+- **iOS** — The Xcode project targets iOS 15 or later and uses Swift Package Manager.
+- **Physical devices** — Use a reachable HTTPS API address. On a phone,
+  `localhost` points to the phone itself.
+
+With the target device selected, run `flutter run --dart-define-from-file=config/dev.json`.
 
 ## Verification
 
@@ -127,7 +129,12 @@ flutter test
 flutter build web --dart-define-from-file=config/dev.json
 ```
 
-Before merging into `frontend/ui_redesign`, verify live sign-in, registration and
-confirmation, browser reload/session restoration, video preview/upload/prediction,
-logout (including from Profile), and rejection of wrong credentials. Google is a
-separate verification once configured. Do not commit the local config file.
+On a target device, check the following with a test account.
+
+- Sign in, reload, then sign out from Profile. Confirm protected screens close.
+- Deny camera permission, retry, then record and preview a clip. Start live
+  translation and put the app in the background. Capture should stop.
+- Save a manual prediction. Confirm a second account cannot see it. Return
+  to the original account, delete the entry and reopen History.
+- Complete a practice step in Education and check that Home reflects it.
+  Only an approved administrator should see **Admin users** in Profile.
