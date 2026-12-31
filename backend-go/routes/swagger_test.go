@@ -15,6 +15,9 @@ func TestSwaggerBearerSecurity(t *testing.T) {
 			In   string `json:"in"`
 		} `json:"securityDefinitions"`
 		Paths map[string]struct {
+			Delete struct {
+				Security []map[string][]string `json:"security"`
+			} `json:"delete"`
 			Post struct {
 				Security []map[string][]string `json:"security"`
 			} `json:"post"`
@@ -53,6 +56,14 @@ func TestSwaggerBearerSecurity(t *testing.T) {
 	}
 	if _, ok := processing[0]["BearerAuth"]; !ok {
 		t.Fatal("processing missing BearerAuth")
+	}
+	for _, path := range []string{"/api/history", "/api/lessons", "/api/admin/users"} {
+		if len(spec.Paths[path].Get.Security) != 1 {
+			t.Fatalf("%s must be protected", path)
+		}
+	}
+	if len(spec.Paths["/api/history/{id}"].Delete.Security) != 1 || len(spec.Paths["/api/lessons/{id}/progress"].Post.Security) != 1 {
+		t.Fatal("mutations must be protected")
 	}
 	if len(spec.Paths["/api/videos/upload"].Post.Security) != 0 {
 		t.Fatal("legacy upload must remain public")

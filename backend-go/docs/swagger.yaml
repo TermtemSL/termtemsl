@@ -1,5 +1,13 @@
 basePath: /
 definitions:
+  model.AdminUser:
+    properties:
+      created_at:
+        type: string
+      id:
+        format: uuid
+        type: string
+    type: object
   model.DatabaseHealthResponse:
     properties:
       database:
@@ -15,12 +23,32 @@ definitions:
         example: ok
         type: string
     type: object
+  model.HistoryEntry:
+    properties:
+      confidence:
+        type: number
+      created_at:
+        type: string
+      frame_count:
+        type: integer
+      id:
+        format: uuid
+        type: string
+      label:
+        type: string
+      mode:
+        type: string
+      source:
+        type: string
+    type: object
   model.MeResponse:
     properties:
       id:
         example: 550e8400-e29b-41d4-a716-446655440000
         format: uuid
         type: string
+      is_admin:
+        type: boolean
     type: object
   model.PredictionData:
     properties:
@@ -50,10 +78,37 @@ definitions:
     properties:
       data:
         $ref: '#/definitions/model.VideoUploadData'
+      history_status:
+        enum:
+        - skipped
+        - saved
+        - unavailable
+        type: string
       message:
         type: string
       success:
         type: boolean
+    type: object
+  routes.lessonView:
+    properties:
+      category:
+        type: string
+      id:
+        type: string
+      steps_done:
+        type: integer
+      title:
+        type: string
+      total_steps:
+        type: integer
+    type: object
+  routes.progressRequest:
+    properties:
+      expected_steps:
+        minimum: 0
+        type: integer
+    required:
+    - expected_steps
     type: object
 host: localhost:8080
 info:
@@ -62,6 +117,228 @@ info:
   title: TermtemSL Backend API
   version: "1.0"
 paths:
+  /api/admin/users:
+    get:
+      parameters:
+      - description: Rows to skip
+        in: query
+        maximum: 100000
+        minimum: 0
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            properties:
+              data:
+                items:
+                  $ref: '#/definitions/model.AdminUser'
+                type: array
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Forbidden
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List up to 50 user IDs and creation dates (admins only)
+      tags:
+      - Admin
+  /api/history:
+    get:
+      parameters:
+      - description: Rows to skip
+        in: query
+        maximum: 100000
+        minimum: 0
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            properties:
+              data:
+                items:
+                  $ref: '#/definitions/model.HistoryEntry'
+                type: array
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get my saved predictions, newest first, up to 50 per page
+      tags:
+      - History
+  /api/history/{id}:
+    delete:
+      parameters:
+      - description: History entry UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete one of my saved predictions
+      tags:
+      - History
+  /api/lessons:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            properties:
+              data:
+                items:
+                  $ref: '#/definitions/routes.lessonView'
+                type: array
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List lessons with my practice progress
+      tags:
+      - Education
+  /api/lessons/{id}/progress:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Lesson identifier
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Current number of completed steps
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/routes.progressRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            properties:
+              steps_done:
+                type: integer
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Service Unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Mark one practice step done, ignoring duplicate submissions
+      tags:
+      - Education
   /api/me:
     get:
       description: Returns the UUID from the verified Supabase access token
@@ -91,11 +368,26 @@ paths:
         inference. Mock mode is identified explicitly. Does not change the trained
         model.
       parameters:
-      - description: Short sign-language video (mp4, mov, avi, mkv), maximum 32 MiB
+      - description: Short sign-language video (mp4, mov, avi, mkv, webm), maximum
+          32 MiB
         in: formData
         name: video
         required: true
         type: file
+      - default: upload
+        description: Clip source
+        enum:
+        - upload
+        - camera
+        - live
+        in: formData
+        name: source
+        type: string
+      - default: false
+        description: Save only a real, non-live prediction to my history
+        in: formData
+        name: save_history
+        type: boolean
       produces:
       - application/json
       responses:
@@ -127,6 +419,12 @@ paths:
             additionalProperties:
               type: string
             type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "502":
           description: Bad Gateway
           schema:
@@ -150,7 +448,7 @@ paths:
       - multipart/form-data
       description: Accepts a multipart/form-data video upload and saves it to disk
       parameters:
-      - description: Video file to upload (mp4, mov, avi, mkv)
+      - description: Video file to upload (mp4, mov, avi, mkv, webm, max 32 MiB)
         in: formData
         name: video
         required: true
@@ -166,6 +464,18 @@ paths:
             type: object
         "400":
           description: bad request - no file or invalid type
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "413":
+          description: Request Entity Too Large
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
           schema:
             additionalProperties:
               type: string

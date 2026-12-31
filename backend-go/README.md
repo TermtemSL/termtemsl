@@ -1,347 +1,131 @@
-# Backend Go — TermtemSL
+# TermtemSL Go API
 
-The main REST and business API for the TermtemSL Thai Sign Language project. It is built with Go, Gin, Swaggo, and PostgreSQL through `database/sql` with the pgx/v5 driver.
+Flutter calls this Gin service for identity, translation, history, lessons and
+admin access. Go verifies Supabase access tokens, queries PostgreSQL and sends
+clips to the [Python inference service](../backend/README.md).
 
-Current milestones:
+## Configuration
 
-- Milestone 1: Gin, Swagger, and `GET /health`
-- Milestone 2: local video upload through `POST /api/videos/upload`
-- Milestone 3: Supabase PostgreSQL connection and `GET /health/db`
-- Milestone 4: Supabase Auth JWT verification and protected `GET /api/me`
-- Milestone 6: protected `POST /api/videos/process` forwards a video to Python AI
+For Docker Compose, copy the root [`.env.example`](../.env.example) to `.env`
+if needed. Use one Supabase project for all four required values.
 
-The Python AI service runs separately and Go forwards processing requests to it.
-Supabase Storage, application tables, profiles, and realtime inference belong to later milestones.
+| Variable | Value |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string for the server login, with TLS |
+| `SUPABASE_URL` | `https://YOUR_PROJECT_REF.supabase.co` |
+| `SUPABASE_JWT_ISSUER` | `https://YOUR_PROJECT_REF.supabase.co/auth/v1` |
+| `SUPABASE_JWT_AUDIENCE` | `authenticated` |
 
-## Process video through Go (milestone 6)
+Go fetches the project's public signing keys at startup and checks ES256 tokens
+locally. Supabase handles sign-in, password resets and OAuth. Keep database
+credentials out of Flutter. Go needs no JWT secret, private signing key or
+Supabase service-role key.
 
-Start Python from the repository root:
+The [database guide](database/README.md) covers the two migrations and the
+restricted server login. A successful `GET /health/db` confirms connectivity
+only. It does not check schema versions or grants.
+
+## Run the API
+
+For both services in Docker, follow the [project setup](../README.md#installation-guide).
+Compose sets `AI_SERVICE_URL=http://ai-python:8000` and publishes the Go API
+on `127.0.0.1:8080`. Check startup with `docker compose logs --tail=30 backend-go`.
+
+To run Go directly, install the version in [go.mod](go.mod) and set the four
+required variables in your shell. The Go process does not read `.env` files.
+Stop any Go container using port 8080 first. From the repository root, run
 
 ```sh
 docker compose up -d --build ai-python
-```
-
-For local Go, `AI_SERVICE_URL` defaults to `http://127.0.0.1:8000`. Restart
-`go run .` after updating the code. Keep your existing Supabase configuration.
-For an all-container setup, use `docker compose up -d --build ai-python backend-go`;
-Compose supplies `http://ai-python:8000` to Go. Stop any host Go server first to
-free port 8080. Python need not be ready for Go to start; unavailable AI returns 502.
-
-In Go Swagger (`http://localhost:8080/swagger/index.html`), authorize with
-`Bearer YOUR_SUPABASE_ACCESS_TOKEN`. Execute `POST /api/videos/process` using the
-`video` field and a short clip (up to 32 MiB). Go maps this to Python's `file`
-field and returns the existing `success`, `data`, `message` response, including
-the prediction label, confidence, and explicit `model` or `mock` mode.
-
-The request has a 120-second AI timeout. Missing/invalid authentication returns
-401 before Python is called; bad multipart/type returns 400; oversized uploads
-return 413; Python processing failures return 422; unavailable or malformed AI
-responses return 502; timeouts return 504. Python's internal errors are not exposed.
-Use short clips: a timeout does not guarantee Python has stopped its ongoing work.
-
-The Supabase token stays in Go. No user profile, database rows, or storage records
-are created. Python saves videos/landmarks in its existing volumes. The returned
-`coordinates_file` is a Python-internal path, not a public download URL. Go's
-legacy `POST /api/videos/upload` stays public and only saves a file locally.
-The existing model, weights, labels, and preprocessing are unchanged by milestone 6.
-
-Automated Go tests use a local fake Python server to verify authentication gating,
-multipart mapping, response validation, upload limits, and error handling. An
-optional live test uses real Python with a local authentication fixture (it does
-not sign in to Supabase): from `backend-go`, set `TERMTEM_AI_TEST_URL` to
-`http://127.0.0.1:8000` and `TERMTEM_AI_TEST_VIDEO` to an absolute short-video path,
-then run `go test ./routes -run TestProcessingWithLivePython -v`.
-Verify a real Supabase Bearer token through Swagger separately.
-
-## Project structure
-
-```text
-backend-go/
-├── main.go
-├── auth/
-│   ├── claims.go                  # typed authenticated identity
-│   ├── errors.go                  # safe internal authentication errors
-│   └── verifier.go                # ES256 verification with cached Supabase JWKS
-├── config/
-│   └── config.go                  # database and public Supabase Auth metadata
-├── database/
-│   └── postgres.go                # database/sql + pgx/v5 connection pool
-├── docs/                          # generated by Swaggo do not edit manually
-│   ├── docs.go
-│   ├── swagger.json
-│   └── swagger.yaml
-├── model/
-│   ├── auth_response.go
-│   ├── health_response.go
-│   ├── database_health_response.go
-│   └── response.go
-├── routes/
-│   ├── auth_routes.go
-│   ├── health_routes.go
-│   ├── video_routes.go
-│   └── realtime_routes.go         # reserved for a later milestone
-├── middleware/
-│   ├── auth.go                    # strict Authorization: Bearer middleware
-│   └── context.go                 # typed identity handoff to handlers
-├── services/
-│   └── video_service.go
-├── utils/
-│   └── file_utils.go
-├── Dockerfile
-├── .dockerignore
-└── .env.example
-```
-
-The local `uploads/` and `outputs/` directories are runtime data. Docker Compose stores them in named volumes.
-
-## API endpoints
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/health` | Go API liveness check |
-| GET | `/health/db` | PostgreSQL connectivity check |
-| POST | `/api/videos/upload` | Save a multipart video to local storage |
-| POST | `/api/videos/process` | Process video through Python (Bearer token required) |
-| GET | `/api/me` | Return the verified Supabase user UUID (Bearer token required) |
-| GET | `/swagger/index.html` | Interactive Swagger UI |
-
-The upload form field is named `video`. Supported filename extensions are `.mp4`, `.mov`, `.avi`, and `.mkv`.
-
-## Environment configuration
-
-Required:
-
-```dotenv
-DATABASE_URL=postgresql://...
-SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-SUPABASE_JWT_ISSUER=https://YOUR_PROJECT_REF.supabase.co/auth/v1
-SUPABASE_JWT_AUDIENCE=authenticated
-```
-
-Optional:
-
-```dotenv
-PORT=8080
-```
-
-Copy database connection details from the Supabase Dashboard's **Connect** panel. The three Auth values are public verification metadata, not signing secrets. Use TLS and do not commit the real database URL.
-
-Do not configure `JWT_SECRET`, the legacy Supabase JWT secret, a private signing key, or a service-role key. Go downloads the project's public asymmetric keys from `SUPABASE_JWT_ISSUER/.well-known/jwks.json` and accepts ES256 tokens issued by the current ECC P-256 signing key.
-
-### Environment-file locations
-
-For Docker Compose, keep one private environment file at the project root:
-
-```text
-termtemsl/
-├── .env                    # ignored by Git
-├── docker-compose.yml
-└── backend-go/
-    ├── Dockerfile
-    └── .env.example        # placeholders only
-```
-
-`backend-go/.env` is not required. The Go application reads process environment variables and does not automatically load `.env` files.
-
-Never expose `DATABASE_URL` to Flutter and never commit a real credential.
-
-## Run locally without Docker
-
-Prerequisites:
-
-- Go 1.26.4 or the version declared in `go.mod`
-- Access to the configured Supabase PostgreSQL project
-
-From `backend-go`, install dependencies:
-
-```powershell
+cd backend-go
 go mod download
-go mod tidy
-```
-
-Set configuration in the same PowerShell session:
-
-```powershell
-$env:PORT = "8080"
-$env:DATABASE_URL = "your-real-supabase-connection-string"
-$env:SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co"
-$env:SUPABASE_JWT_ISSUER = "https://YOUR_PROJECT_REF.supabase.co/auth/v1"
-$env:SUPABASE_JWT_AUDIENCE = "authenticated"
 go run .
 ```
 
-Successful startup includes:
+The local defaults are `BIND_ADDRESS=127.0.0.1`, `PORT=8080` and
+`AI_SERVICE_URL=http://127.0.0.1:8000`. Go requires database connectivity and
+the initial Supabase signing keys to start. The local Flutter web origins are
+listed in [middleware/cors.go](middleware/cors.go).
 
-```text
-Database connection established
-Server running on http://localhost:8080
-```
+## API reference
 
-The server intentionally fails startup if required configuration is missing, PostgreSQL cannot be reached, or the initial Supabase JWKS fetch fails.
+In [Swagger UI](http://127.0.0.1:8080/swagger/index.html), select **Authorize**
+and enter `Bearer YOUR_SUPABASE_ACCESS_TOKEN` for a test account. Check
+`GET /api/me` before and after authorization. Expect 401 first, then 200
+with the account UUID. Keep access tokens out of logs and screenshots.
 
-## Authentication design
+| Method | Path | Access | Result |
+| --- | --- | --- | --- |
+| GET | `/health` | Public | API liveness |
+| GET | `/health/db` | Public | Database connectivity |
+| POST | `/api/videos/upload` | Public | Legacy disk upload, without inference |
+| GET | `/api/me` | Signed in | Verified user ID and `is_admin` when true |
+| POST | `/api/videos/process` | Signed in | Prediction and history status |
+| GET | `/api/history?offset=0` | Signed in | Up to 50 of your saved predictions, newest first |
+| DELETE | `/api/history/{id}` | Signed in | Remove one of your predictions |
+| GET | `/api/lessons` | Signed in | Shared catalog and your completed step counts |
+| POST | `/api/lessons/{id}/progress` | Signed in | Advance one step if `expected_steps` matches the stored count |
+| GET | `/api/admin/users?offset=0` | Admin | Up to 50 account IDs and creation dates |
 
-Supabase owns accounts, passwords, OAuth providers, sessions, and access-token issuance. Go only authenticates incoming bearer access tokens; it does not register users, log users in, refresh sessions, or issue application JWTs.
+**Deployment caution.** The legacy upload route stores files on disk and permits
+anonymous requests. Restrict access before exposing this service publicly.
+The storage limits are 256 MiB and 256 entries. Flutter uses the protected
+processing route instead.
 
-Google sign-in is optional. If enabled later, Flutter signs in with Google through Supabase, Supabase issues its normal access token, and Go verifies that Supabase token. The Go API does not implement a separate Google OAuth callback.
+## Process a clip
 
-Verification requires an ES256 signature, matching public `kid`, exact issuer, `authenticated` audience, unexpired `exp`, and a UUID `sub`. JWKS is cached for ten minutes and refreshed once, with rate limiting, when a rotated `kid` is first encountered. Tokens and Authorization headers are never logged.
+Send `multipart/form-data` to `POST /api/videos/process`.
 
-## Swagger
+| Field | Accepted values |
+| --- | --- |
+| `video` | One MP4, MOV, AVI, MKV or WebM file up to 32 MiB |
+| `source` | `upload` (default), `camera` or `live` |
+| `save_history` | `false` (default) or `true` |
 
-Install the Swaggo CLI once if necessary:
+Go maps `video` to Python's `file` field and keeps the bearer token in Go.
+A successful response includes `data.prediction` with a label, confidence and
+mode (`model` or `mock`). The top-level `history_status` is one of the following.
 
-```powershell
-go install github.com/swaggo/swag/cmd/swag@v1.8.12
-$env:PATH += ";$(go env GOPATH)\bin"
-```
+- `saved` means Go saved an eligible model prediction with consent.
+- `skipped` means saving was off or the prediction was live or mocked.
+- `unavailable` means translation succeeded and the database write failed.
 
-Regenerate documentation after changing handler annotations:
+Go allows two concurrent translations per process and one per account. Each
+request sent to Python produces a timing event on standard output.
 
-```powershell
-cd backend-go
-swag init -g main.go
-```
+| HTTP status | Meaning |
+| --- | --- |
+| 400 / 413 | Invalid input or upload too large |
+| 401 / 403 | Missing or invalid token, or insufficient access |
+| 422 | Python rejected the clip or reported a processing failure |
+| 429 | Processing capacity is full. Check `Retry-After` before retrying. |
+| 502 | AI service unreachable or invalid response |
+| 503 | Saved data unavailable |
+| 504 | Python reported a timeout or Go reached its 120-second AI deadline |
 
-Open `http://localhost:8080/swagger/index.html` after starting the server.
+## Tests and Swagger
 
-Select **Authorize** and enter the complete header value:
+From `backend-go/`, run
 
-```text
-Bearer YOUR_SUPABASE_ACCESS_TOKEN
-```
-
-Only protected operations such as `GET /api/me` display the Bearer security requirement. Health checks and the legacy upload endpoint remain public in this milestone.
-
-## Run with Docker Compose
-
-Run Compose commands from the project root, not from `backend-go`:
-
-```powershell
-cd C:\Users\USER\Downloads\senior_project\termtemsl
-docker compose up -d --build
-docker compose ps
-docker compose logs backend-go
-```
-
-Compose reads `DATABASE_URL` and the three public Supabase Auth metadata values from the private root `.env` and passes them to the Go container. The Go Dockerfile remains inside `backend-go` because the root Compose file uses `./backend-go` as its build context.
-
-Stop the service with:
-
-```powershell
-docker compose down
-```
-
-Remove containers and the named upload/output volumes only when their stored files are no longer needed:
-
-```powershell
-docker compose down -v
-```
-
-## Test the API
-
-Health:
-
-```powershell
-Invoke-RestMethod -Uri "http://localhost:8080/health" |
-  ConvertTo-Json
-```
-
-Expected response:
-
-```json
-{
-  "status": "ok"
-}
-```
-
-Database connectivity:
-
-```powershell
-Invoke-RestMethod -Uri "http://localhost:8080/health/db" |
-  ConvertTo-Json
-```
-
-Expected response:
-
-```json
-{
-  "status": "ok",
-  "database": "connected"
-}
-```
-
-Upload a video:
-
-```powershell
-curl.exe -X POST `
-  -F "video=@C:\path\to\video.mp4" `
-  "http://localhost:8080/api/videos/upload"
-```
-
-Expected response shape:
-
-```json
-{
-  "filename": "generated-uuid.mp4",
-  "message": "video uploaded successfully"
-}
-```
-
-Authenticated identity without a token:
-
-```powershell
-curl.exe -i "http://localhost:8080/api/me"
-```
-
-Expected status: `401 Unauthorized`.
-
-After signing in through a Supabase client, pass its access token:
-
-```powershell
-curl.exe -i `
-  -H "Authorization: Bearer YOUR_SUPABASE_ACCESS_TOKEN" `
-  "http://localhost:8080/api/me"
-```
-
-Expected response shape:
-
-```json
-{
-  "id": "550e8400-e29b-41d4-a716-446655440000"
-}
-```
-
-The UUID is the verified JWT `sub` and matches the Supabase Auth user ID.
-
-## Verify the Go backend
-
-Run from `backend-go`:
-
-```powershell
-gofmt -w main.go auth config database middleware model routes services utils
+```sh
 go vet ./...
-go test ./...
+go test -race ./...
 go build ./...
 ```
 
-Authentication tests use generated local ES256 keys and a local JWKS server; they never depend on live Supabase credentials or real user tokens. They cover signature and claim validation, malformed and expired tokens, issuer/audience failures, UUID identity handoff, strict Bearer parsing, unknown keys, rotation refresh, and Swagger security metadata.
+The default tests use local fixtures for Supabase token verification and the
+Python API. See the [isolated PostgreSQL test](database/README.md#run-the-isolated-integration-test)
+for migration and account isolation checks.
 
-## Current backend flow
+For a live inference check, set `TERMTEM_AI_TEST_URL=http://127.0.0.1:8000`
+and `TERMTEM_AI_TEST_VIDEO` to the absolute path of a short test video.
+Run `go test -count=1 ./routes -run TestProcessingWithLivePython -v`.
+This check uses a local identity fixture and expects Python in model mode.
 
-```text
-Flutter or Swagger
-        |
-        v
-Go/Gin API :8080
-    |-- GET  /health
-    |-- GET  /health/db ----------> Supabase PostgreSQL
-    |-- POST /api/videos/upload --> local uploads directory
-    |-- POST /api/videos/process --> Python :8000 --> MediaPipe + model
-    |-- GET  /api/me
-    |       |-- Bearer middleware
-    |       `-- cached ES256 JWKS --> Supabase Auth public keys
-    `-- GET  /swagger/index.html
+After editing handler annotations, regenerate [Swagger JSON](docs/swagger.json)
+and [YAML](docs/swagger.yaml) from `backend-go/` with the pinned Swaggo CLI.
+
+```sh
+go run github.com/swaggo/swag/cmd/swag@v1.8.12 init -g main.go
+go test ./routes -run TestSwaggerBearerSecurity
 ```
-
-Milestone 4 establishes trustworthy Supabase UUID identity only. It does not create or duplicate `auth.users`, create profiles, store passwords, issue sessions, integrate Supabase Storage, or add application tables.
