@@ -86,7 +86,7 @@ func main() {
 	// Both stores reuse the connection pool. Each query receives the signed-in UUID.
 	history := database.History{DB: db}
 	learning := database.Learning{DB: db}
-	routes.RegisterAuthRoutes(protectedAPI)
+	routes.RegisterAuthRoutes(protectedAPI, learning)
 	routes.RegisterHistoryRoutes(protectedAPI, history)
 	routes.RegisterLearningRoutes(protectedAPI, learning)
 	// All three sources use the same authenticated route to Python.

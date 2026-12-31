@@ -18,9 +18,11 @@ import (
 )
 
 type LearningStore interface {
+	AdminAccess
 	Catalog(context.Context) ([]model.Lesson, error)
 	Progress(context.Context, uuid.UUID) (map[string]int, error)
 	Advance(context.Context, uuid.UUID, string, int) (int, error)
+	Users(context.Context, uuid.UUID, int) ([]model.AdminUser, error)
 }
 
 type learningHandler struct {
@@ -34,6 +36,7 @@ func RegisterLearningRoutes(group *gin.RouterGroup, store LearningStore) {
 	h := &learningHandler{store: store}
 	group.GET("/lessons", h.lessons)
 	group.POST("/lessons/:id/progress", h.advance)
+	group.GET("/admin/users", h.users)
 }
 
 // Every learner sees the same titles. Store them for one minute in this Go
@@ -139,4 +142,47 @@ func (h *learningHandler) advance(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"steps_done": steps})
+}
+
+// users godoc
+// @Summary List up to 50 user IDs and creation dates (admins only)
+// @Tags Admin
+// @Produce json
+// @Security BearerAuth
+// @Param offset query int false "Rows to skip" minimum(0) maximum(100000)
+// @Success 200 {object} object{data=[]model.AdminUser}
+// @Failure 400 {object} map[string]string
+// @Failure 401 {object} map[string]string
+// @Failure 403 {object} map[string]string
+// @Failure 503 {object} map[string]string
+// @Router /api/admin/users [get]
+func (h *learningHandler) users(c *gin.Context) {
+	id, ok := owner(c)
+	if !ok {
+		return
+	}
+	ctx, cancel := dbContext(c)
+	defer cancel()
+	allowed, err := h.store.IsAdmin(ctx, id)
+	if err != nil {
+		unavailable(c)
+		return
+	}
+	if !allowed {
+		c.JSON(403, gin.H{"error": "forbidden"})
+		return
+	}
+	offset, ok := pageOffset(c)
+	if !ok {
+		return
+	}
+	rows, err := h.store.Users(ctx, id, offset)
+	if err != nil {
+		unavailable(c)
+		return
+	}
+	if rows == nil {
+		rows = []model.AdminUser{}
+	}
+	c.JSON(200, gin.H{"data": rows})
 }

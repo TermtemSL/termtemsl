@@ -28,7 +28,7 @@ func authTestRouter(verifier auth.Verifier) *gin.Engine {
 	router := gin.New()
 	protected := router.Group("/api")
 	protected.Use(middleware.RequireAuth(verifier))
-	RegisterAuthRoutes(protected)
+	RegisterAuthRoutes(protected, nil)
 	return router
 }
 
@@ -65,7 +65,7 @@ func TestMeRequiresBearerToken(t *testing.T) {
 func TestMeDefensivelyRejectsMissingIdentity(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	router.GET("/api/me", Me)
+	router.GET("/api/me", authHandler{}.Me)
 	request := httptest.NewRequest(http.MethodGet, "/api/me", nil)
 	response := httptest.NewRecorder()
 

@@ -22,10 +22,11 @@ import (
 
 // The fake uses two identities so a cached or unfiltered response is visible.
 type fakeStore struct {
-	owner        uuid.UUID
-	saved        []model.HistoryEntry
-	fail         bool
-	catalogCalls int
+	admin                    uuid.UUID
+	owner                    uuid.UUID
+	saved                    []model.HistoryEntry
+	fail                     bool
+	catalogCalls, usersCalls int
 }
 
 func (s *fakeStore) Save(_ context.Context, id uuid.UUID, item model.HistoryEntry) error {
@@ -58,6 +59,16 @@ func (s *fakeStore) Delete(_ context.Context, id, key uuid.UUID) (bool, error) {
 	return false, nil
 }
 
+func (s *fakeStore) IsAdmin(_ context.Context, id uuid.UUID) (bool, error) {
+	if s.fail {
+		return false, errors.New("private SQL")
+	}
+	return s.admin == id, nil
+}
+func (s *fakeStore) Users(_ context.Context, id uuid.UUID, offset int) ([]model.AdminUser, error) {
+	s.usersCalls++
+	return []model.AdminUser{{ID: id}}, nil
+}
 func (s *fakeStore) Catalog(context.Context) ([]model.Lesson, error) {
 	s.catalogCalls++
 	return []model.Lesson{{ID: "family", Title: "Family Members", TotalSteps: 4}}, nil
@@ -98,6 +109,7 @@ func featureRouter(s *fakeStore, mode string) *gin.Engine {
 		middleware.SetIdentity(c, auth.Identity{UserID: id})
 		c.Next()
 	})
+	RegisterAuthRoutes(g, s)
 	RegisterHistoryRoutes(g, s)
 	RegisterProcessingRoutes(g, fakeAI{mode}, s)
 	RegisterLearningRoutes(g, s)
@@ -182,9 +194,9 @@ func TestHistoryRequiresConsentAndOwner(t *testing.T) {
 	check(t, r, user, "GET", "/history", "", 503)
 }
 
-func TestLessonIsolation(t *testing.T) {
+func TestAdminAndLessonIsolation(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
-	s := &fakeStore{owner: a}
+	s := &fakeStore{owner: a, admin: b}
 	r := featureRouter(s, "model")
 	if !strings.Contains(check(t, r, a, "GET", "/lessons", "", 200), `"steps_done":2`) ||
 		!strings.Contains(check(t, r, b, "GET", "/lessons", "", 200), `"steps_done":0`) || s.catalogCalls != 1 {
@@ -194,6 +206,20 @@ func TestLessonIsolation(t *testing.T) {
 		check(t, r, a, "POST", "/lessons/family/progress", bad, 400)
 	}
 	check(t, r, a, "POST", "/lessons/family/progress", `{"expected_steps":2}`, 200)
+	check(t, r, a, "GET", "/admin/users?is_admin=true", "", 403)
+	if s.usersCalls != 0 {
+		t.Fatal("regular user reached directory")
+	}
+	if !strings.Contains(check(t, r, b, "GET", "/me", "", 200), `"is_admin":true`) {
+		t.Fatal("missing admin link")
+	}
+	check(t, r, b, "GET", "/admin/users?offset=-1", "", 400)
+	check(t, r, b, "GET", "/admin/users", "", 200)
+	s.fail = true
+	check(t, r, b, "GET", "/admin/users", "", 503)
+	if s.usersCalls != 1 || strings.Contains(check(t, r, b, "GET", "/me", "", 200), `"is_admin":true`) {
+		t.Fatal("admin permission must fail closed")
+	}
 }
 
 func TestBoundActiveRequests(t *testing.T) {
