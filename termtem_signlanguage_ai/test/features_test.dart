@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:termtem_signlanguage_ai/features/education/education_screen.dart';
 import 'package:termtem_signlanguage_ai/features/translate/history_screen.dart';
 import 'package:termtem_signlanguage_ai/features/translate/translate_screen.dart';
 import 'package:termtem_signlanguage_ai/services/api_service.dart';
@@ -138,5 +139,38 @@ void main() {
     await tester.tap(find.byTooltip('Newer results'));
     await tester.pumpAndSettle();
     expect(find.text('New 0'), findsOneWidget);
+  });
+  testWidgets('practice saves one step and renders the server count', (
+    tester,
+  ) async {
+    var done = 1;
+    final api = apiWith((r) async {
+      if (r.method == 'POST') {
+        expect(r.url.path, '/api/lessons/greetings/progress');
+        expect(jsonDecode(r.body), {'expected_steps': 1});
+        done++;
+        return http.Response('{"steps_done":$done}', 200);
+      }
+      expect(r.url.path, '/api/lessons');
+      return http.Response(
+        '{"data":[{"id":"greetings","title":"Essential Greetings","category":"Basics","total_steps":5,"steps_done":$done}]}',
+        200,
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: EducationScreen(api: api)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1/5 steps'), findsOneWidget);
+    await tester.tap(find.text('Essential Greetings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining("Let's go"));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Done practicing'));
+    await tester.pumpAndSettle();
+    expect(done, 2);
+    expect(find.text('2/5 steps'), findsOneWidget);
   });
 }

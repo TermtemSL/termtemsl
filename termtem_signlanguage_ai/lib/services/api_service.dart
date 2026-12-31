@@ -133,6 +133,18 @@ class ApiService {
     await _send(http.Request('DELETE', _uri('history/$id')));
   }
 
+  Future<List<Map<String, dynamic>>> lessons() => _list('lessons');
+
+  Future<int> advance(String id, int currentSteps) async {
+    if (!RegExp(r'^[a-z0-9_-]{1,64}$').hasMatch(id)) throw _invalid;
+    final request = http.Request('POST', _uri('lessons/$id/progress'))
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode({'expected_steps': currentSteps});
+    final result = await _send(request);
+    if (result['steps_done'] is! int) throw _invalid;
+    return result['steps_done'] as int;
+  }
+
   Future<List<Map<String, dynamic>>> _list(String path) async {
     final data = (await _send(http.Request('GET', _uri(path))))['data'];
     if (data is! List || data.any((item) => item is! Map<String, dynamic>)) {

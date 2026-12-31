@@ -1,155 +1,95 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/app_card.dart';
+import '../../../services/api_service.dart';
+import '../../../services/auth_scope.dart';
+import '../../education/models/lesson.dart';
 
-/// Displays the user's current level, XP badge, learning-path steps, and
-/// daily goal progress.
-///
-/// The [_PathStep] helper widget is kept inline because it is only used here.
-class ProgressCard extends StatelessWidget {
+/// Derive totals from the signed-in learner's rows. Storing an additional
+/// percentage or XP balance would let it drift out of sync with Education.
+class ProgressCard extends StatefulWidget {
   const ProgressCard({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return AppCard(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'YOUR PROGRESS',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w900,
-                        color: AppColors.primary,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Level 4',
-                      style: TextStyle(
-                        fontSize: 28,
-                        fontWeight: FontWeight.w900,
-                        color: AppColors.textDark,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.stars, size: 18, color: AppColors.primary),
-                    SizedBox(width: 4),
-                    Text(
-                      '1,240 XP',
-                      style: TextStyle(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+  State<ProgressCard> createState() => _ProgressCardState();
+}
 
-          const SizedBox(height: 24),
+class _ProgressCardState extends State<ProgressCard> {
+  ApiService? _api;
+  Future<List<Lesson>>? _lessons;
 
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _PathStep(
-                icon: Icons.check,
-                backgroundColor: AppColors.secondaryLight,
-                iconColor: AppColors.secondary,
-                size: 42,
-              ),
-              _PathStep(
-                icon: Icons.school,
-                backgroundColor: AppColors.primary,
-                iconColor: Colors.white,
-                size: 54,
-              ),
-              _PathStep(
-                icon: Icons.lock_outline,
-                backgroundColor: const Color(0xFFEEEFF0),
-                iconColor: AppColors.textSoft,
-                size: 42,
-              ),
-            ],
-          ),
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Home stays mounted while the learner practices in Education. Fetch
+    // the new totals on return, even if the old request already finished.
+    if (!Visibility.of(context)) {
+      _lessons = null;
+      return;
+    }
+    _api ??= ApiService(tokenProvider: AuthScope.of(context).accessToken);
+    _lessons ??= _api!.lessons().then(
+      (data) => data.map(Lesson.fromJson).toList(),
+    );
+  }
 
-          const SizedBox(height: 20),
+  @override
+  void dispose() {
+    _api?.close();
+    super.dispose();
+  }
 
-          Row(
-            children: const [
+  @override
+  Widget build(BuildContext context) => AppCard(
+    padding: const EdgeInsets.all(24),
+    child: FutureBuilder<List<Lesson>>(
+      future: _lessons,
+      builder: (context, snapshot) {
+        final lessons = snapshot.data ?? [];
+        final total = lessons.fold<int>(
+          0,
+          (sum, item) => sum + item.totalSteps,
+        );
+        final done = lessons.fold<int>(0, (sum, item) => sum + item.stepsDone);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'YOUR PROGRESS',
+              style: TextStyle(
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (snapshot.hasError)
+              const Text(
+                'Lesson progress is unavailable. You can still translate videos.',
+              )
+            else if (snapshot.connectionState != ConnectionState.done)
+              const LinearProgressIndicator()
+            else if (total == 0)
+              const Text('No lessons available yet.')
+            else ...[
               Text(
-                'Daily Goal: 85% reached',
-                style: TextStyle(color: AppColors.textSoft, fontSize: 13),
-              ),
-              Spacer(),
-              Text(
-                '150 XP left',
-                style: TextStyle(
-                  color: AppColors.textSoft,
-                  fontSize: 13,
+                '$done of $total practice steps',
+                style: const TextStyle(
+                  fontSize: 22,
                   fontWeight: FontWeight.w800,
                 ),
               ),
+              const SizedBox(height: 12),
+              LinearProgressIndicator(
+                value: done / total,
+                minHeight: 8,
+                borderRadius: BorderRadius.circular(12),
+              ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// A single circular icon node on the learning path.
-/// Kept inside [ProgressCard] because it is not used anywhere else.
-class _PathStep extends StatelessWidget {
-  final IconData icon;
-  final Color backgroundColor;
-  final Color iconColor;
-  final double size;
-
-  const _PathStep({
-    required this.icon,
-    required this.backgroundColor,
-    required this.iconColor,
-    required this.size,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: backgroundColor,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 3),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x22000000),
-            blurRadius: 8,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Icon(icon, color: iconColor),
-    );
-  }
+          ],
+        );
+      },
+    ),
+  );
 }

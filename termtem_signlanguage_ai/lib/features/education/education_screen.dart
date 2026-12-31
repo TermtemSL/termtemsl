@@ -1,13 +1,15 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+
 import '../../shared/widgets/termtem_header.dart';
-import '../../../core/theme/app_colors.dart';
+import '../../core/theme/app_colors.dart';
 import 'models/lesson.dart';
 import 'practice_modal.dart';
 import 'widgets/lesson_search_bar.dart';
 import 'widgets/category_filter_chips.dart';
 import 'widgets/featured_lesson_card.dart';
 import 'widgets/lesson_grid.dart';
-import 'widgets/locked_lesson_card.dart';
+import '../../services/api_service.dart';
+import '../../services/auth_scope.dart';
 import 'widgets/motivational_bubble.dart';
 
 /// Education feature root screen.
@@ -18,7 +20,9 @@ import 'widgets/motivational_bubble.dart';
 /// Previously located at `lib/screens/education_screen.dart` (which now
 /// re-exports from here for backwards compatibility).
 class EducationScreen extends StatefulWidget {
-  const EducationScreen({super.key});
+  const EducationScreen({super.key, this.api, this.onProgressSaved});
+  final ApiService? api;
+  final VoidCallback? onProgressSaved;
 
   @override
   State<EducationScreen> createState() => _EducationScreenState();
@@ -36,97 +40,85 @@ class _EducationScreenState extends State<EducationScreen> {
     'Emergency',
   ];
 
-  final Lesson _featuredLesson = Lesson(
-    title: 'Essential Greetings',
-    description:
-        'Learn the polite ways to say hello and thank you in Thai Sign Language.',
-    category: 'Basics',
-    level: 'Beginner',
-    progress: 0.0,
-    stepsDone: 0,
-    totalSteps: 5,
-    icon: Icons.waving_hand,
-  );
+  ApiService? _api;
+  List<Lesson> _allLessons = [];
+  bool _busy = false;
+  bool _isVisible = false;
+  String? _error;
 
-  final List<Lesson> _allLessons = [
-    Lesson(
-      title: 'Family Members',
-      description: 'Learn how to refer to family members.',
-      category: 'Basics',
-      level: 'Beginner',
-      progress: 0.75,
-      stepsDone: 3,
-      totalSteps: 4,
-      icon: Icons.family_restroom,
-    ),
-    Lesson(
-      title: 'Ordering Food',
-      description: 'Essential signs for ordering at a restaurant.',
-      category: 'Food',
-      level: 'Intermediate',
-      progress: 0.2,
-      stepsDone: 2,
-      totalSteps: 10,
-      icon: Icons.restaurant,
-    ),
-    Lesson(
-      title: 'Directions',
-      description: 'How to ask for and give directions.',
-      category: 'Travel',
-      level: 'Intermediate',
-      progress: 0.0,
-      stepsDone: 0,
-      totalSteps: 8,
-      icon: Icons.map,
-    ),
-    Lesson(
-      title: 'Medical Help',
-      description: 'Critical signs for emergencies.',
-      category: 'Emergency',
-      level: 'Critical',
-      progress: 0.0,
-      stepsDone: 0,
-      totalSteps: 5,
-      icon: Icons.local_hospital,
-    ),
-  ];
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Refresh server progress on each visit without resetting the search
+    // query or category when the user switches tabs.
+    final visible = Visibility.of(context);
+    if (visible == _isVisible) return;
+    _isVisible = visible;
+    if (!visible) return;
+    _api ??=
+        widget.api ??
+        ApiService(tokenProvider: AuthScope.of(context).accessToken);
+    _load();
+  }
 
-  final Lesson _lockedLesson = Lesson(
-    title: 'Social Chat',
-    description: 'Casual conversation signs.',
-    category: 'Advanced',
-    level: 'Advanced',
-    progress: 0.0,
-    stepsDone: 0,
-    totalSteps: 10,
-    isLocked: true,
-    unlockText: 'Unlock at Level 5',
-    icon: Icons.chat_bubble,
-  );
+  @override
+  void dispose() {
+    if (widget.api == null) _api?.close();
+    super.dispose();
+  }
 
-  // Opens the practice modal, or shows a snack-bar if the lesson is locked.
-  void _openPracticeModal(Lesson lesson) {
-    if (lesson.isLocked) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('This lesson is locked!')));
-      return;
+  Future<void> _load({Lesson? practiced}) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (practiced != null && practiced.stepsDone < practiced.totalSteps) {
+        // Retries send the same count, so a double tap can't skip a step.
+        await _api!.advance(practiced.id, practiced.stepsDone);
+        if (!mounted) return;
+        widget.onProgressSaved?.call();
+        // A hidden Education tab will reload on its next visit.
+        if (!_isVisible) return;
+      }
+      final items = (await _api!.lessons()).map(Lesson.fromJson).toList();
+      if (mounted) setState(() => _allLessons = items);
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _error = e is ApiException
+              ? e.message
+              : 'Could not sync lessons. Please retry.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
-    showDialog(
+  }
+
+  void _openPracticeModal(Lesson lesson) {
+    if (_busy || _error != null) return;
+    showDialog<void>(
       context: context,
+      useRootNavigator: false,
       builder: (context) => PracticeModal(
         word: lesson.title,
         category: lesson.category,
-        isChallengeMode: false,
-        onWordDone: () {
-          // TODO: update lesson progress
-        },
+        onWordDone: () => _load(practiced: lesson),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final featured = _allLessons
+        .where((item) => item.id == 'greetings')
+        .firstOrNull;
+    final showFeatured =
+        _searchQuery.isEmpty && _selectedCategory == 'All Lessons';
     final List<Lesson> filteredLessons = _allLessons.where((lesson) {
+      if (showFeatured && lesson == featured) return false;
       final matchesSearch =
           lesson.title.toLowerCase().contains(_searchQuery.toLowerCase()) ||
           lesson.description.toLowerCase().contains(_searchQuery.toLowerCase());
@@ -135,9 +127,6 @@ class _EducationScreenState extends State<EducationScreen> {
           lesson.category == _selectedCategory;
       return matchesSearch && matchesCategory;
     }).toList();
-
-    final bool showFeatured =
-        _searchQuery.isEmpty && _selectedCategory == 'All Lessons';
 
     return Container(
       color: AppColors.background,
@@ -154,8 +143,7 @@ class _EducationScreenState extends State<EducationScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   LessonSearchBar(
-                    onChanged: (value) =>
-                        setState(() => _searchQuery = value),
+                    onChanged: (value) => setState(() => _searchQuery = value),
                   ),
                   const SizedBox(height: 20),
                   CategoryFilterChips(
@@ -165,10 +153,18 @@ class _EducationScreenState extends State<EducationScreen> {
                         setState(() => _selectedCategory = category),
                   ),
                   const SizedBox(height: 24),
-                  if (showFeatured) ...[
+                  if (_busy) const LinearProgressIndicator(),
+                  if (_error != null) ...[
+                    Text(_error!),
+                    TextButton(
+                      onPressed: () => _load(),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                  if (showFeatured && featured != null) ...[
                     FeaturedLessonCard(
-                      lesson: _featuredLesson,
-                      onTap: () => _openPracticeModal(_featuredLesson),
+                      lesson: featured,
+                      onTap: () => _openPracticeModal(featured),
                     ),
                     const SizedBox(height: 24),
                   ],
@@ -181,16 +177,17 @@ class _EducationScreenState extends State<EducationScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
+                  if (!_busy &&
+                      _error == null &&
+                      filteredLessons.isEmpty &&
+                      !(showFeatured && featured != null))
+                    const Text('No matching lessons.'),
                   LessonGrid(
                     lessons: filteredLessons,
                     onLessonTap: _openPracticeModal,
                   ),
                   const SizedBox(height: 24),
-                  if (showFeatured) ...[
-                    LockedLessonCard(lesson: _lockedLesson),
-                    const SizedBox(height: 32),
-                    const MotivationalBubble(),
-                  ],
+                  if (showFeatured) ...[const MotivationalBubble()],
                   const SizedBox(height: 40),
                 ],
               ),

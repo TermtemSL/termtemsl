@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+
 import '../../../../core/theme/app_colors.dart';
 
 /// A mascot-flavoured motivational message shown at the bottom of the
@@ -35,7 +36,7 @@ class MotivationalBubble extends StatelessWidget {
           const SizedBox(width: 16),
           const Expanded(
             child: Text(
-              "You're doing great! You've learned 5 new signs today. Keep that streak going!",
+              "Practice one sign at a time. Mark a step done to keep track of your progress.",
               style: TextStyle(
                 fontSize: 13,
                 color: AppColors.textDark,

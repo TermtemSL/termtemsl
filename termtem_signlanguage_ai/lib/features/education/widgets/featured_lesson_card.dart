@@ -1,12 +1,12 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+
 import '../../../../core/theme/app_colors.dart';
 import '../models/lesson.dart';
 
 /// The highlighted card shown at the top of the Education screen
 /// when no search filter or category filter is active.
 ///
-/// Displays the lesson icon, title, description, and a row of
-/// overlapping learner-avatar circles. Tap triggers [onTap].
+/// Displays the lesson icon, title, description, and progress. Tap triggers [onTap].
 class FeaturedLessonCard extends StatelessWidget {
   final Lesson lesson;
   final VoidCallback onTap;
@@ -41,14 +41,19 @@ class FeaturedLessonCard extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.primaryLight,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text(
-                    'NEW LESSON',
-                    style: TextStyle(
+                  child: Text(
+                    lesson.stepsDone == lesson.totalSteps
+                        ? 'COMPLETED'
+                        : 'FEATURED',
+                    style: const TextStyle(
                       color: AppColors.primary,
                       fontSize: 10,
                       fontWeight: FontWeight.bold,
@@ -57,7 +62,11 @@ class FeaturedLessonCard extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                const Icon(Icons.arrow_forward_ios, size: 14, color: AppColors.primary),
+                const Icon(
+                  Icons.arrow_forward_ios,
+                  size: 14,
+                  color: AppColors.primary,
+                ),
               ],
             ),
             const SizedBox(height: 16),
@@ -102,48 +111,12 @@ class FeaturedLessonCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 20),
-            // Learner avatar stack
-            Row(
-              children: [
-                SizedBox(
-                  width: 70,
-                  height: 28,
-                  child: Stack(
-                    children: [
-                      Positioned(left: 0,  child: _avatarCircle(AppColors.tertiaryLight)),
-                      Positioned(left: 20, child: _avatarCircle(AppColors.secondaryLight)),
-                      Positioned(left: 40, child: _avatarCircle(AppColors.primaryLight)),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const Text(
-                  'Learners joined today',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.textSoft,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
+            Text('${lesson.stepsDone}/${lesson.totalSteps} steps'),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: lesson.progress),
           ],
         ),
       ),
-    );
-  }
-
-  /// Small overlapping avatar circle used in the learner-count row.
-  Widget _avatarCircle(Color color) {
-    return Container(
-      width: 28,
-      height: 28,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 2),
-      ),
-      child: const Icon(Icons.person, size: 16, color: Colors.black26),
     );
   }
 }

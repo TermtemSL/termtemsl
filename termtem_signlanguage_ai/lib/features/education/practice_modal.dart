@@ -1,13 +1,12 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
+
 import '../../shared/widgets/hover_button.dart';
-import 'widgets/video_pane.dart';
 
 /// A full-screen dialog for practising a single sign-language word.
 ///
 /// Shows two stages:
 ///   1. **Ask** — prompts the learner to try the sign.
-///   2. **Practice** — displays a camera pane (user) + reference pane side
-///      by side, with a "Done" button.
+///   2. **Practice** — lets learners mark a self-directed practice step.
 ///
 class PracticeModal extends StatefulWidget {
   final String word;
@@ -47,10 +46,12 @@ class _PracticeModalState extends State<PracticeModal> {
               color: Colors.black.withValues(alpha: 0.15),
               blurRadius: 40,
               offset: const Offset(0, 12),
-            )
+            ),
           ],
         ),
-        child: _stage == 'ask' ? _buildAskStage() : _buildPracticeStage(),
+        child: _stage == 'ask'
+            ? SingleChildScrollView(child: _buildAskStage())
+            : _buildPracticeStage(),
       ),
     );
   }
@@ -74,34 +75,48 @@ class _PracticeModalState extends State<PracticeModal> {
             width: 80,
             height: 80,
             decoration: const BoxDecoration(
-                color: Color(0xFFF5F5F5), shape: BoxShape.circle),
-            child: const Icon(Icons.sign_language, size: 40, color: Colors.black),
+              color: Color(0xFFF5F5F5),
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(
+              Icons.sign_language,
+              size: 40,
+              color: Colors.black,
+            ),
           ),
           const SizedBox(height: 20),
 
           Text(
             widget.category,
             style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey,
-                letterSpacing: 1.5),
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: Colors.grey,
+              letterSpacing: 1.5,
+            ),
           ),
           const SizedBox(height: 8),
 
           Text(
             widget.word,
             style: const TextStyle(
-                fontSize: 42, fontWeight: FontWeight.w900, letterSpacing: -2),
+              fontSize: 42,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -2,
+            ),
           ),
           const SizedBox(height: 12),
 
           Text(
             widget.isChallengeMode
                 ? 'Ready to practice this word for your daily challenge?'
-                : 'Would you like to try this sign?',
+                : 'Ready for one self-practice step?',
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 15, color: Colors.grey, height: 1.5),
+            style: const TextStyle(
+              fontSize: 15,
+              color: Colors.grey,
+              height: 1.5,
+            ),
           ),
           const SizedBox(height: 32),
 
@@ -141,27 +156,36 @@ class _PracticeModalState extends State<PracticeModal> {
             children: [
               HoverCloseButton(onTap: () => Navigator.of(context).pop()),
               const SizedBox(width: 12),
-              Text(
-                widget.word,
-                style: const TextStyle(
+              Expanded(
+                child: Text(
+                  widget.word,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: -0.5),
+                    letterSpacing: -0.5,
+                  ),
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 8),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
-                    color: const Color(0xFFF5F5F5),
-                    borderRadius: BorderRadius.circular(12)),
+                  color: const Color(0xFFF5F5F5),
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Text(
                   widget.category,
                   style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.grey,
-                      letterSpacing: 1),
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey,
+                    letterSpacing: 1,
+                  ),
                 ),
               ),
             ],
@@ -170,40 +194,29 @@ class _PracticeModalState extends State<PracticeModal> {
 
         const SizedBox(height: 16),
 
-        // Camera + Reference panes
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(
-              children: [
-                Expanded(
-                  child: VideoPane(
-                    label: 'YOU',
-                    labelColor: Colors.blue,
-                    icon: Icons.videocam,
-                    bgColor: const Color(0xFF1A1A2E),
-                    sublabel: 'Camera active',
-                    isCamera: true,
+        const Expanded(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.sign_language_outlined, size: 52),
+                  SizedBox(height: 16),
+                  Text(
+                    'Practice one sign from this topic. When you finish, mark the step as done.',
+                    textAlign: TextAlign.center,
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: VideoPane(
-                    label: 'REFERENCE',
-                    labelColor: Colors.green,
-                    icon: Icons.sign_language,
-                    bgColor: const Color(0xFF0D0D0D),
-                    sublabel: 'Tap to replay',
-                    isCamera: false,
+                  SizedBox(height: 12),
+                  Text(
+                    'This is self-reported practice. For camera predictions, use the Translate tab.',
+                    textAlign: TextAlign.center,
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
-
-        const SizedBox(height: 16),
-
         // Bottom bar
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -216,15 +229,18 @@ class _PracticeModalState extends State<PracticeModal> {
                     Text(
                       'Daily Challenge  ${widget.challengeProgress}/5',
                       style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.grey),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.grey,
+                      ),
                     ),
                     const Spacer(),
                     Text(
                       '${((widget.challengeProgress / 5) * 100).toInt()}%',
                       style: const TextStyle(
-                          fontSize: 12, fontWeight: FontWeight.bold),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),
