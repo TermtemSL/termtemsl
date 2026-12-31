@@ -93,6 +93,7 @@ class ApiService {
   Future<Map<String, dynamic>> uploadSelectedVideo(
     fp.PlatformFile file, {
     String source = 'upload',
+    bool saveHistory = false,
   }) async {
     final bytes = file.bytes;
     if (file.size == 0 || bytes == null || bytes.isEmpty) {
@@ -103,6 +104,7 @@ class ApiService {
     }
     final request = http.MultipartRequest('POST', _uri('videos/process'))
       ..fields['source'] = source
+      ..fields['save_history'] = (saveHistory && source != 'live').toString()
       ..files.add(
         http.MultipartFile.fromBytes('video', bytes, filename: file.name),
       );
@@ -121,6 +123,22 @@ class ApiService {
       throw _invalid;
     }
     return result;
+  }
+
+  Future<List<Map<String, dynamic>>> history({int offset = 0}) =>
+      _list('history?offset=$offset');
+
+  Future<void> deleteHistory(String id) async {
+    if (!RegExp(r'^[0-9a-f-]{36}$').hasMatch(id)) throw _invalid;
+    await _send(http.Request('DELETE', _uri('history/$id')));
+  }
+
+  Future<List<Map<String, dynamic>>> _list(String path) async {
+    final data = (await _send(http.Request('GET', _uri(path))))['data'];
+    if (data is! List || data.any((item) => item is! Map<String, dynamic>)) {
+      throw _invalid;
+    }
+    return data.cast<Map<String, dynamic>>();
   }
 
   Future<Map<String, dynamic>> _send(

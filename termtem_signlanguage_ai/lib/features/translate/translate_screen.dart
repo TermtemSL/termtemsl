@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'utils/video_preview.dart';
 import 'camera/camera_screen.dart';
+import 'history_screen.dart';
 import '../../services/auth_scope.dart';
 
 import 'package:flutter/material.dart';
@@ -44,6 +45,8 @@ class _TranslateScreenState extends State<TranslateScreen> {
   ApiService? _api;
   ApiService? _liveApi;
   bool _cameraClip = false;
+  bool _saveHistory = false;
+  String? _saveNote;
 
   fp.PlatformFile? selectedVideo;
   VideoPlayerController? videoController;
@@ -154,6 +157,7 @@ class _TranslateScreenState extends State<TranslateScreen> {
       final previousClip = _cameraClip ? selectedVideo : null;
       setState(() {
         _cameraClip = camera;
+        _saveNote = null;
         selectedVideo = file;
         videoController = controller;
         predictionText = 'Video selected. Ready to translate.';
@@ -190,6 +194,7 @@ class _TranslateScreenState extends State<TranslateScreen> {
     _api ??= ApiService(tokenProvider: auth.accessToken);
     setState(() {
       isLoading = true;
+      _saveNote = null;
       predictionText = 'Processing video...';
       confidence = 0.0;
       mode = '-';
@@ -199,6 +204,7 @@ class _TranslateScreenState extends State<TranslateScreen> {
       final response = await _api!.uploadSelectedVideo(
         selectedVideo!,
         source: _cameraClip ? 'camera' : 'upload',
+        saveHistory: _saveHistory,
       );
       if (!mounted) return;
       final prediction = response['data']['prediction'];
@@ -207,6 +213,12 @@ class _TranslateScreenState extends State<TranslateScreen> {
         predictionText = prediction['label'] ?? 'Unknown';
         confidence = (prediction['confidence'] ?? 0.0).toDouble();
         mode = prediction['mode'] ?? '-';
+        _saveNote = switch (response['history_status']) {
+          'saved' => 'Saved to your translation history.',
+          'unavailable' => 'Translated, but history could not be saved.',
+          _ when _saveHistory => 'This result was not saved.',
+          _ => null,
+        };
       });
     } catch (e) {
       if (!mounted) return;
@@ -232,6 +244,7 @@ class _TranslateScreenState extends State<TranslateScreen> {
     final previousClip = _cameraClip ? selectedVideo : null;
     setState(() {
       _cameraClip = false;
+      _saveNote = null;
       selectedVideo = null;
       videoController = null;
       predictionText = 'No translation yet';
@@ -302,7 +315,29 @@ class _TranslateScreenState extends State<TranslateScreen> {
                             : () =>
                                   pickVideoForReview(camera: true, live: true),
                       ),
+                      TextButton.icon(
+                        icon: const Icon(Icons.history),
+                        label: const Text('History'),
+                        onPressed: busy
+                            ? null
+                            : () => Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const HistoryScreen(),
+                                ),
+                              ),
+                      ),
                     ],
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: _saveHistory,
+                    onChanged: busy
+                        ? null
+                        : (value) => setState(() => _saveHistory = value),
+                    title: const Text('Save predictions to history'),
+                    subtitle: const Text(
+                      'Only the result and clip details are saved. Live and mock results are excluded.',
+                    ),
                   ),
                   const SizedBox(height: 12),
 
@@ -331,6 +366,13 @@ class _TranslateScreenState extends State<TranslateScreen> {
                   ),
                   const SizedBox(height: 24),
 
+                  if (_saveNote != null) ...[
+                    Text(
+                      _saveNote!,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 16),
+                  ],
                   // ── hint bubble ─────────────────────────────────────────
                   const HintBubble(),
                   const SizedBox(height: 24),
