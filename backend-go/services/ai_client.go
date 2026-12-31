@@ -8,12 +8,15 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"time"
+	"unicode"
 
 	"project-backend/model"
 )
 
 var (
+	ErrAIBusy          = errors.New("AI processor busy")
 	ErrAIUnavailable   = errors.New("AI service unavailable")
 	ErrAITimeout       = errors.New("AI processing timed out")
 	ErrAIResponse      = errors.New("invalid AI service response")
@@ -61,6 +64,14 @@ func (a *AIClient) ProcessVideo(ctx context.Context, filename string, video io.R
 		return nil, ErrAIUnavailable
 	}
 	defer response.Body.Close()
+	switch response.StatusCode {
+	case 400, 413, 415, 422:
+		return nil, ErrVideoProcessing
+	case 429:
+		return nil, ErrAIBusy
+	case 504:
+		return nil, ErrAITimeout
+	}
 	if response.StatusCode != http.StatusOK {
 		return nil, ErrAIUnavailable
 	}
@@ -69,20 +80,45 @@ func (a *AIClient) ProcessVideo(ctx context.Context, filename string, video io.R
 	if err != nil || len(raw) > maxResponse {
 		return nil, ErrAIResponse
 	}
-	var result model.VideoUploadResponse
-	if json.Unmarshal(raw, &result) != nil {
+	// Pointers distinguish a missing value from a valid zero confidence.
+	var responseData struct {
+		Success *bool `json:"success"`
+		Data    *struct {
+			VideoID           string `json:"video_id"`
+			FrameCount        int    `json:"frame_count"`
+			LandmarksDetected bool   `json:"landmarks_detected"`
+			Prediction        struct {
+				Label      string   `json:"label"`
+				Confidence *float64 `json:"confidence"`
+				Mode       string   `json:"mode"`
+			} `json:"prediction"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(raw, &responseData) != nil || responseData.Success == nil {
 		return nil, ErrAIResponse
 	}
 	// Python's legacy endpoint returns HTTP 200 even for processing failures.
-	if !result.Success {
+	if !*responseData.Success {
 		return nil, ErrVideoProcessing
 	}
-	if result.Data == nil {
+	data := responseData.Data
+	if data == nil || data.FrameCount < 1 || data.FrameCount > 600 || !data.LandmarksDetected {
 		return nil, ErrAIResponse
 	}
-	prediction := result.Data.Prediction
-	if result.Data.FrameCount <= 0 || !result.Data.LandmarksDetected || prediction.Label == "" || prediction.Confidence < 0 || prediction.Confidence > 1 || (prediction.Mode != "model" && prediction.Mode != "mock") {
+	p := data.Prediction
+	if strings.TrimSpace(p.Label) == "" || len([]rune(p.Label)) > 128 || strings.IndexFunc(p.Label, unicode.IsControl) >= 0 ||
+		p.Confidence == nil || *p.Confidence < 0 || *p.Confidence > 1 ||
+		(p.Mode != "model" && p.Mode != "mock") {
 		return nil, ErrAIResponse
 	}
-	return &result, nil
+	// Copy only public fields. Python's local paths and error messages stay private.
+	return &model.VideoUploadResponse{
+		Success: true,
+		Message: "Video processed successfully",
+		Data: &model.VideoUploadData{
+			VideoID: data.VideoID, Filename: filename, FrameCount: data.FrameCount,
+			LandmarksDetected: true,
+			Prediction:        model.PredictionData{Label: p.Label, Confidence: *p.Confidence, Mode: p.Mode},
+		},
+	}, nil
 }

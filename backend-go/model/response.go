@@ -11,7 +11,7 @@ type VideoUploadData struct {
 	Filename          string         `json:"filename"`
 	FrameCount        int            `json:"frame_count"`
 	LandmarksDetected bool           `json:"landmarks_detected"`
-	CoordinatesFile   string         `json:"coordinates_file"`
+	CoordinatesFile   string         `json:"coordinates_file,omitempty"`
 	Prediction        PredictionData `json:"prediction"`
 }
 
