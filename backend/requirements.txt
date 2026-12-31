@@ -8,8 +8,12 @@ pydantic==2.13.4
 numpy==1.26.4
 
 # Computer vision and landmark extraction
-opencv-python==4.10.0.84
-mediapipe==0.10.14
+# 0.10.14 is no longer on PyPI. Keep the Holistic API and compatible JAX wheels.
+mediapipe==0.10.15
+jax==0.4.34
+jaxlib==0.4.34
+# The contrib wheel includes cv2. Installing both wheels overwrites the same files.
+opencv-contrib-python==4.11.0.86
 
 # AI model inference
 tensorflow==2.16.1
